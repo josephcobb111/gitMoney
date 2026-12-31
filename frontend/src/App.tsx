@@ -12,7 +12,7 @@ import { SettingsPage } from './pages/SettingsPage'
 import type { Category, DateBounds, FilterToggle, PageKey } from './types'
 
 export default function App() {
-  const [activePage, setActivePage] = useState<PageKey>('monthly')
+  const [activePage, setActivePage] = useState<PageKey>('review')
   const [categories, setCategories] = useState<Category[]>([])
   const [toggles, setToggles] = useState<FilterToggle[]>([])
   const [includedToggleMap, setIncludedToggleMap] = useState<Record<string, boolean>>({})

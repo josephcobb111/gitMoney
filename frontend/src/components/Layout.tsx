@@ -26,12 +26,12 @@ interface LayoutProps {
 }
 
 const NAV_ITEMS: { key: PageKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { key: 'monthly', label: 'Monthly Spending', icon: BarChart3 },
-  { key: 'cashflow', label: 'Cashflow Analyzer', icon: CalendarRange },
   { key: 'review', label: 'Import & Review', icon: Inbox },
   { key: 'ledger', label: 'Transactions', icon: ListOrdered },
-  { key: 'rules', label: 'Rules', icon: Sparkles },
   { key: 'settings', label: 'Settings & Export', icon: Settings },
+  { key: 'rules', label: 'Rules', icon: Sparkles },
+  { key: 'monthly', label: 'Monthly Spending', icon: BarChart3 },
+  { key: 'cashflow', label: 'Cashflow Analyzer', icon: CalendarRange },
 ]
 
 export function Layout({
