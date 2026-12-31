@@ -1,20 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import {
-  Check,
-  CheckCheck,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  HeartPulse,
-  Scissors,
-  Tag,
-  X,
-} from 'lucide-react'
+import { Check, CheckCheck, ChevronLeft, ChevronRight, HeartPulse, Scissors, Tag, X } from 'lucide-react'
 import { api } from '../api'
 import type { Category, DateBounds, Transaction } from '../types'
 import { formatCurrency, formatShortDate } from '../utils'
-import { CategoryPicker } from './CategoryPicker'
 import { SplitModal } from './SplitModal'
 
 interface ResolveOtherModalProps {
@@ -33,7 +21,6 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
   const [loading, setLoading] = useState(true)
   const [index, setIndex] = useState(0)
   const [resolvedCount, setResolvedCount] = useState(0)
-  const [showAllCats, setShowAllCats] = useState(false)
   const [saving, setSaving] = useState(false)
   const [splittingTx, setSplittingTx] = useState<Transaction | null>(null)
 
@@ -87,21 +74,11 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
       setDraftCategory(current.category)
       setDraftNotes(current.notes || '')
       setDraftHsa(current.is_hsa_eligible)
-      setShowAllCats(false)
     }
   }, [current?.id])
 
-  // Put non-"Other" categories front and center so picking a real category is 1 click
-  const { topCategories, restCategories, nonOtherAll } = useMemo(() => {
-    const nonOther = categories.filter((c) => c.name !== 'Other')
-    return {
-      topCategories: nonOther.filter((c) => c.is_top),
-      restCategories: nonOther.filter((c) => !c.is_top),
-      nonOtherAll: nonOther,
-    }
-  }, [categories])
-
-  const displayedCategories = showAllCats ? nonOtherAll : topCategories
+  const nonOtherAll = useMemo(() => categories.filter((c) => c.name !== 'Other'), [categories])
+  const catLookup = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories])
   const canSave = Boolean(current && draftCategory && draftCategory !== 'Other')
 
   const handleSaveAndNext = async () => {
@@ -164,9 +141,11 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [current, saving, canSave, items.length, splittingTx, onClose])
 
+  const selectedCatObj = catLookup.get(draftCategory)
+
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-200/90 bg-white shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-200/90 bg-white shadow-2xl">
         {/* Header */}
         <div className="sticky top-0 z-10 rounded-t-3xl border-b border-slate-100 bg-slate-50/95 px-6 py-3.5 backdrop-blur-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -245,7 +224,7 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
         {loading ? (
           <div className="px-6 py-16 text-center text-sm text-slate-400">Loading &ldquo;Other&rdquo; transactions...</div>
         ) : current ? (
-          <div className="space-y-5 px-6 py-6">
+          <div className="space-y-5 px-6 py-5">
             {/* Hero Date / Account + Amount */}
             <div className="flex items-start justify-between gap-4">
               <div className="flex flex-wrap items-center gap-2 pt-1">
@@ -272,7 +251,7 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
               </div>
             </div>
 
-            {/* Editable Name (e.g., Amazon -> Amazon - Pillows) */}
+            {/* Editable Name */}
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                 Transaction Name <span className="font-normal text-slate-400">(add item details if helpful)</span>
@@ -292,57 +271,55 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
               />
             </div>
 
-            {/* Category Selection */}
-            <div className="space-y-2.5">
-              <label className="block text-xs font-semibold text-slate-700">Assign Final Category</label>
-
-              <div className="flex flex-wrap gap-1.5">
-                {displayedCategories.map((cat) => {
-                  const selected = draftCategory === cat.name
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setDraftCategory(cat.name)}
-                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                        selected
-                          ? 'border-teal-600 bg-teal-50 text-teal-900 ring-1 ring-teal-600/20'
-                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: cat.color }} />
-                      <span>{cat.name}</span>
-                    </button>
-                  )
-                })}
-
-                {restCategories.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setShowAllCats((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-teal-300 bg-teal-50/40 px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
-                  >
-                    {showAllCats ? (
-                      <>
-                        <ChevronUp className="h-3 w-3" />
-                        Show fewer
-                      </>
-                    ) : (
-                      <>
-                        <ChevronDown className="h-3 w-3" />
-                        Show all ({restCategories.length} more)
-                      </>
-                    )}
-                  </button>
-                )}
+            {/* Prominent Selected Category + All Categories Below */}
+            <div className="space-y-3">
+              <div
+                className={`rounded-2xl border px-4 py-3 ${
+                  canSave ? 'border-teal-200/80 bg-teal-50/45' : 'border-amber-200/80 bg-amber-50/40'
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white"
+                    style={{ backgroundColor: canSave ? selectedCatObj?.color || '#0F766E' : '#D97706' }}
+                  />
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                      {canSave ? 'New Category' : 'Choose a Category Below'}
+                    </div>
+                    <div className="text-lg font-bold tracking-tight text-slate-900">
+                      {canSave ? draftCategory : 'Not selected yet'}
+                    </div>
+                  </div>
+                </div>
               </div>
 
-              <CategoryPicker
-                categories={categories}
-                value={draftCategory}
-                onChange={setDraftCategory}
-                dropUp
-              />
+              <div>
+                <div className="mb-1.5 text-[11px] font-medium text-slate-500">All Categories</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {nonOtherAll.map((cat) => {
+                    const selected = draftCategory === cat.name
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setDraftCategory(cat.name)}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                          selected
+                            ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: selected ? '#FFFFFF' : cat.color }}
+                        />
+                        <span>{cat.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
             </div>
 
             {/* HSA Toggle + Notes */}
@@ -376,7 +353,7 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
             </div>
 
             {/* Footer Controls */}
-            <div className="space-y-2.5 border-t border-slate-100 pt-4">
+            <div className="space-y-3 border-t border-slate-100 pt-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
                   <button
@@ -416,6 +393,13 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
                 <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">H</kbd> HSA ·{' '}
                 <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">←/→</kbd> Browse
               </div>
+
+              {current.raw_description && (
+                <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                  <span className="font-medium text-slate-400">Raw statement: </span>
+                  <span className="break-all font-mono text-slate-600">{current.raw_description}</span>
+                </div>
+              )}
             </div>
           </div>
         ) : (

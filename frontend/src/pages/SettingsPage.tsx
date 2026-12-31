@@ -16,7 +16,7 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
   const [monthlyIncome, setMonthlyIncome] = useState('')
   const [topLimit, setTopLimit] = useState('12')
   const [recentMonths, setRecentMonths] = useState('18')
-  const [deferMerchants, setDeferMerchants] = useState('amazon, amzn, instacart')
+  const [deferMerchants, setDeferMerchants] = useState('amazon, amzn, instacart, venmo')
   const [savedNotice, setSavedNotice] = useState('')
 
   // Export options
@@ -360,7 +360,7 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
                 type="text"
                 value={deferMerchants}
                 onChange={(e) => setDeferMerchants(e.target.value)}
-                placeholder="amazon, amzn, instacart"
+                placeholder="amazon, amzn, instacart, venmo"
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
               />
               <p className="mt-1 text-[11px] text-slate-400">

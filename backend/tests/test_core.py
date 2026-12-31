@@ -374,11 +374,12 @@ def test_simplified_display_names_and_transfer_detection():
 def test_hsa_eligibility_and_defer_to_other_workflow(client: TestClient):
     _seed_synthetic_history(client)
 
-    # Amazon and Instacart default to Other on first pass
+    # Amazon, Instacart, and Venmo default to Other on first pass
     csv_bytes = (
         "Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n"
         "2026-03-02,2026-03-03,1234,INSTACART GROCERY,Groceries,88.40,\n"
         "2026-03-04,2026-03-05,1234,AMZN MKTP US*9988,Merchandise,45.00,\n"
+        "2026-03-04,2026-03-05,1234,VENMO PAYMENT,Transfers,60.00,\n"
         "2026-03-05,2026-03-06,1234,CITY PHARMACY,Health,32.50,\n"
     ).encode("utf-8")
     up = client.post("/api/imports/upload", files={"file": ("march.csv", csv_bytes, "text/csv")})
@@ -386,6 +387,7 @@ def test_hsa_eligibility_and_defer_to_other_workflow(client: TestClient):
     by_raw = {it["raw_description"]: it for it in up.json()["items"]}
     assert by_raw["INSTACART GROCERY"]["proposed_category"] == "Other"
     assert by_raw["AMZN MKTP US*9988"]["proposed_category"] == "Other"
+    assert by_raw["VENMO PAYMENT"]["proposed_category"] == "Other"
 
     # Approve Instacart as Other, approve Pharmacy as Health + HSA Eligible
     assert (
@@ -458,10 +460,10 @@ def test_hsa_eligibility_and_defer_to_other_workflow(client: TestClient):
     assert p2["METRO DENTAL CLINIC"]["is_hsa_eligible"] is True
     assert p2["CITY FITNESS GYM"]["is_hsa_eligible"] is False
 
-    # Cancel all in-progress imports at once (1 unapproved from march.csv + 4 from batch1/batch2 = 5)
+    # Cancel all in-progress imports at once (2 unapproved from march.csv + 4 from batch1/batch2 = 6)
     cancel_all = client.post("/api/imports/batches/cancel-all")
     assert cancel_all.status_code == 200
-    assert cancel_all.json()["removed_count"] == 5
+    assert cancel_all.json()["removed_count"] == 6
     assert client.get("/api/imports/pending?status=pending").json()["counts"]["pending"] == 0
     # Already-approved ledger transactions remain untouched
     assert client.get("/api/transactions?hsa_only=true").json()["total_count"] == 1

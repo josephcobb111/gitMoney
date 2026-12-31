@@ -4,19 +4,17 @@ import {
   ArrowLeftRight,
   Check,
   CheckCheck,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   HeartPulse,
   Layers,
   Scissors,
   SkipForward,
+  Sparkles,
   X,
 } from 'lucide-react'
 import type { Category, PendingTransaction } from '../types'
 import { formatCurrency, formatShortDate } from '../utils'
-import { CategoryPicker } from './CategoryPicker'
 
 export interface PendingDraft {
   name: string
@@ -57,7 +55,6 @@ export function ReviewCardModal({
   const [index, setIndex] = useState(initialIndex)
   const [sessionTotal] = useState(Math.max(items.length, 1))
   const [reviewedCount, setReviewedCount] = useState(0)
-  const [showAllCats, setShowAllCats] = useState(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
 
   const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0
@@ -70,17 +67,7 @@ export function ReviewCardModal({
     }
   }, [index, safeIndex])
 
-  useEffect(() => {
-    setShowAllCats(false)
-  }, [current?.id])
-
-  const { topCategories, otherCategories } = useMemo(() => {
-    const top = categories.filter((c) => c.is_top)
-    const rest = categories.filter((c) => !c.is_top)
-    return { topCategories: top, otherCategories: rest }
-  }, [categories])
-
-  const displayedCategories = showAllCats ? categories : topCategories
+  const catLookup = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories])
 
   const handleApproveCurrent = async () => {
     if (!current || busyId !== null) return
@@ -149,7 +136,7 @@ export function ReviewCardModal({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]">
-      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-200/90 bg-white shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-3xl border border-slate-200/90 bg-white shadow-2xl">
         {/* Top Bar + Progress */}
         <div className="sticky top-0 z-10 rounded-t-3xl border-b border-slate-100 bg-slate-50/95 px-6 py-3.5 backdrop-blur-xs">
           <div className="flex items-center justify-between">
@@ -213,6 +200,8 @@ export function ReviewCardModal({
           (() => {
             const draft = getDraft(current)
             const isBusy = busyId === current.id
+            const selectedCatObj = catLookup.get(draft.category)
+            const isOverridden = draft.category !== current.proposed_category
             const confStyles = {
               high: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
               medium: 'bg-amber-50 text-amber-700 ring-amber-200',
@@ -220,7 +209,7 @@ export function ReviewCardModal({
             }[current.confidence_level]
 
             return (
-              <div className="space-y-5 px-6 py-6">
+              <div className="space-y-5 px-6 py-5">
                 {/* Recommended Skip Banner */}
                 {recommendSkip && (
                   <div className="rounded-2xl border border-amber-200 bg-amber-50/90 px-4 py-3">
@@ -289,30 +278,58 @@ export function ReviewCardModal({
                   />
                 </div>
 
-                {/* Category Selection */}
-                <div className={`space-y-2.5 ${recommendSkip ? 'opacity-75' : ''}`}>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-semibold text-slate-700">
-                      {recommendSkip ? 'Category (only needed if approving)' : 'Category'}
-                    </label>
-                    {!recommendSkip && (
-                      <div className="flex items-center gap-1.5">
+                {/* Prominent Recommended / Selected Category + All Category Buttons Below */}
+                <div className={`space-y-3 ${recommendSkip ? 'opacity-70' : ''}`}>
+                  <div className="rounded-2xl border border-teal-200/80 bg-teal-50/45 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
                         <span
-                          className={`tabular-nums inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${confStyles}`}
-                        >
-                          {Math.round(current.confidence * 100)}% {current.confidence_level}
-                        </span>
-                        <span className="max-w-[260px] truncate text-[11px] text-slate-400" title={current.reason}>
-                          {current.reason}
-                        </span>
+                          className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white"
+                          style={{ backgroundColor: selectedCatObj?.color || '#0F766E' }}
+                        />
+                        <div>
+                          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-teal-800/80">
+                            <Sparkles className="h-3 w-3 text-teal-700" />
+                            <span>
+                              {recommendSkip
+                                ? 'Category (only if approving)'
+                                : isOverridden
+                                  ? 'Selected Category'
+                                  : 'Recommended Category'}
+                            </span>
+                          </div>
+                          <div className="text-lg font-bold tracking-tight text-slate-900">{draft.category}</div>
+                        </div>
                       </div>
-                    )}
+
+                      {!recommendSkip && (
+                        <div className="text-right">
+                          {isOverridden ? (
+                            <span className="text-[11px] font-medium text-slate-500">
+                              Suggested: <strong className="text-slate-700">{current.proposed_category}</strong>
+                            </span>
+                          ) : (
+                            <div className="flex flex-col items-end gap-0.5">
+                              <span
+                                className={`tabular-nums inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ${confStyles}`}
+                              >
+                                {Math.round(current.confidence * 100)}% {current.confidence_level}
+                              </span>
+                              <span className="max-w-[260px] truncate text-[11px] text-slate-500" title={current.reason}>
+                                {current.reason}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
 
-                  {/* Quick-click category chips + inline Show All toggle */}
-                  {displayedCategories.length > 0 && (
+                  {/* All Categories Shown by Default (most-used first) */}
+                  <div>
+                    <div className="mb-1.5 text-[11px] font-medium text-slate-500">All Categories</div>
                     <div className="flex flex-wrap gap-1.5">
-                      {displayedCategories.map((cat) => {
+                      {categories.map((cat) => {
                         const selected = draft.category === cat.name
                         return (
                           <button
@@ -321,45 +338,20 @@ export function ReviewCardModal({
                             onClick={() => setDraft(current, { category: cat.name })}
                             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
                               selected
-                                ? 'border-teal-600 bg-teal-50 text-teal-900 ring-1 ring-teal-600/20'
+                                ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
                                 : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                             }`}
                           >
-                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: cat.color }} />
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{ backgroundColor: selected ? '#FFFFFF' : cat.color }}
+                            />
                             <span>{cat.name}</span>
                           </button>
                         )
                       })}
-
-                      {otherCategories.length > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllCats((v) => !v)}
-                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-teal-300 bg-teal-50/40 px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
-                        >
-                          {showAllCats ? (
-                            <>
-                              <ChevronUp className="h-3 w-3" />
-                              Show fewer
-                            </>
-                          ) : (
-                            <>
-                              <ChevronDown className="h-3 w-3" />
-                              Show all ({otherCategories.length} more)
-                            </>
-                          )}
-                        </button>
-                      )}
                     </div>
-                  )}
-
-                  {/* Full searchable picker (opens upward inside modal so it never clips) */}
-                  <CategoryPicker
-                    categories={categories}
-                    value={draft.category}
-                    onChange={(cat) => setDraft(current, { category: cat })}
-                    dropUp
-                  />
+                  </div>
                 </div>
 
                 {/* HSA Eligible Toggle + Optional Note */}
@@ -485,6 +477,14 @@ export function ReviewCardModal({
                       </span>
                     )}
                   </div>
+
+                  {/* Raw statement description at bottom for quick memory jog */}
+                  {current.raw_description && (
+                    <div className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
+                      <span className="font-medium text-slate-400">Raw statement: </span>
+                      <span className="break-all font-mono text-slate-600">{current.raw_description}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )

@@ -82,7 +82,7 @@ class Prediction:
     is_hsa_eligible: bool = False
 
 
-DEFAULT_DEFER_TO_OTHER = ["amazon", "amzn", "instacart"]
+DEFAULT_DEFER_TO_OTHER = ["amazon", "amzn", "instacart", "venmo"]
 
 HSA_KEYWORD_RE = re.compile(
     r"\b(?:pharmacy|cvs|walgreens|rite\s*aid|dental|dentist|orthodont\w*|optometr\w*|optician|"

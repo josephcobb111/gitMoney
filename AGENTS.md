@@ -100,14 +100,14 @@ Preserve these invariants when modifying backend or frontend code:
    - Multi-category retailers and P2P platforms in `AMBIGUOUS_MERCHANTS` (e.g., Amazon, Target, Walmart, Zelle, Venmo, CashApp, PayPal) must **never** be auto-locked into a rigid auto-learned rule and have their predicted confidence capped below `0.80` so they stay visible in the Review Queue for manual renaming/categorization.
 6. **Smart Category Ranking:**
    - `/api/categories` sorts categories by `(recent_count DESC, total_count DESC, name ASC)` anchored to the latest transaction date in SQLite (`recent_window_months`, default `18`), flagging the top `top_categories_limit` (default `12`) as `is_top = True`.
-7. **Clean Display Names & Hidden Raw Descriptions:**
+7. **Clean Display Names & Raw Statement Context:**
    - `clean_display_name` strips bank boilerplate prefixes (`Withdrawal from ...`, `Debit Card Purchase - ...`, `ACH Withdrawal - ...`, store `#` / order `*` codes) so proposed transaction names are concise and human-readable (e.g., `"Withdrawal from Metro Gas QGC"` → `"Metro Gas QGC"`).
-   - `raw_description` is preserved in SQLite (`transactions` and `pending_transactions`) for reconciliation, duplicate detection, and rule matching, but kept hidden from the user-facing UI.
+   - `raw_description` is preserved in SQLite (`transactions` and `pending_transactions`) for reconciliation, duplicate detection, and rule matching, hidden in table lists, and displayed subtly at the bottom of `ReviewCardModal` / `ResolveOtherModal` cards to help identify vague merchants (e.g., `Apple 9.99`).
 8. **Recommended Skip Safety & Multi-CSV Import:**
    - Rows flagged with `is_duplicate` or `is_likely_transfer` recommend **Skip** as the primary action (and default `Enter` key action) so fast review never accidentally logs credit card payments, transfers, or duplicates.
    - `ReviewQueuePage` supports multi-file CSV drag-and-drop/selection and opens `ReviewCardModal` automatically right after import.
 9. **First-Pass `"Other"` Deferral & Resolve Other Workflow:**
-   - Merchants listed in `app_settings['defer_to_other_merchants']` (default `["amazon", "amzn", "instacart"]`, configurable in Settings) default to `"Other"` on first-pass import (unless overridden by an explicit manual rule) and are excluded from auto-learned rule locking.
+   - Merchants listed in `app_settings['defer_to_other_merchants']` (default `["amazon", "amzn", "instacart", "venmo"]`, configurable in Settings) default to `"Other"` on first-pass import (unless overridden by an explicit manual rule) and are excluded from auto-learned rule locking.
    - `ResolveOtherModal` provides a dedicated card-based second pass (with timeframe filter, inline rename, split, HSA toggle, and full category expansion) to eliminate `"Other"` transactions.
 10. **HSA Reimbursement Tracking & Prediction:**
     - `transactions.is_hsa_eligible` and `pending_transactions.is_hsa_eligible` (auto-migrated non-destructively in `init_db`) track HSA-eligible expenses across Card Review, List Review, Manual Entry, Split, and Ledger, with an `HSA Eligible Only` filter and `/api/export/hsa-csv` export (leaving the 5-column Google Sheets export unchanged).
