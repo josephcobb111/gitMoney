@@ -274,20 +274,20 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
             {/* Prominent Selected Category + All Categories Below */}
             <div className="space-y-3">
               <div
-                className={`rounded-2xl border px-4 py-3 ${
+                className={`rounded-xl border px-3.5 py-2.5 ${
                   canSave ? 'border-teal-200/80 bg-teal-50/45' : 'border-amber-200/80 bg-amber-50/40'
                 }`}
               >
                 <div className="flex items-center gap-2.5">
                   <span
-                    className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white"
+                    className="h-3 w-3 shrink-0 rounded-full ring-2 ring-white"
                     style={{ backgroundColor: canSave ? selectedCatObj?.color || '#0F766E' : '#D97706' }}
                   />
                   <div>
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                       {canSave ? 'New Category' : 'Choose a Category Below'}
                     </div>
-                    <div className="text-lg font-bold tracking-tight text-slate-900">
+                    <div className="text-sm font-semibold text-slate-900">
                       {canSave ? draftCategory : 'Not selected yet'}
                     </div>
                   </div>

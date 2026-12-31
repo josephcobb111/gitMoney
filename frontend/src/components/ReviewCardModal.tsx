@@ -280,25 +280,19 @@ export function ReviewCardModal({
 
                 {/* Prominent Recommended / Selected Category + All Category Buttons Below */}
                 <div className={`space-y-3 ${recommendSkip ? 'opacity-70' : ''}`}>
-                  <div className="rounded-2xl border border-teal-200/80 bg-teal-50/45 px-4 py-3">
+                  <div className="rounded-xl border border-teal-200/80 bg-teal-50/45 px-3.5 py-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
                         <span
-                          className="h-3.5 w-3.5 shrink-0 rounded-full ring-2 ring-white"
+                          className="h-3 w-3 shrink-0 rounded-full ring-2 ring-white"
                           style={{ backgroundColor: selectedCatObj?.color || '#0F766E' }}
                         />
                         <div>
                           <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-teal-800/80">
                             <Sparkles className="h-3 w-3 text-teal-700" />
-                            <span>
-                              {recommendSkip
-                                ? 'Category (only if approving)'
-                                : isOverridden
-                                  ? 'Selected Category'
-                                  : 'Recommended Category'}
-                            </span>
+                            <span>{isOverridden ? 'Selected Category' : 'Recommended Category'}</span>
                           </div>
-                          <div className="text-lg font-bold tracking-tight text-slate-900">{draft.category}</div>
+                          <div className="text-sm font-semibold text-slate-900">{draft.category}</div>
                         </div>
                       </div>
 
