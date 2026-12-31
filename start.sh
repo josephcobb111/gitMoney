@@ -20,4 +20,4 @@ fi
 echo "Starting gitMoney on http://127.0.0.1:$PORT ..."
 (sleep 1.5 && open "http://127.0.0.1:$PORT" 2>/dev/null || true) &
 cd "$BACKEND_DIR"
-exec "$BACKEND_DIR/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port "$PORT"
+exec "$BACKEND_DIR/.venv/bin/uvicorn" app.main:app --host 127.0.0.1 --port "$PORT" --reload --reload-dir "$BACKEND_DIR/app"
