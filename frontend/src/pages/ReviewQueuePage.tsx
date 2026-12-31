@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
+  Layers,
   RefreshCw,
   RotateCcw,
   Scissors,
@@ -17,6 +18,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { CategoryPicker } from '../components/CategoryPicker'
+import { ReviewCardModal } from '../components/ReviewCardModal'
 import { SplitModal } from '../components/SplitModal'
 import type { Category, ColumnMapping, CsvPreview, ImportBatch, PendingResponse, PendingTransaction } from '../types'
 import { formatCurrency, formatShortDate, institutionLabel } from '../utils'
@@ -49,11 +51,13 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
   const [error, setError] = useState('')
 
   // Inline draft edits per pending row ID
-  const [drafts, setDrafts] = useState<Record<number, { name: string; category: string }>>({})
+  const [drafts, setDrafts] = useState<Record<number, { name: string; category: string; notes: string }>>({})
   const [learnRules, setLearnRules] = useState(true)
   const [busyId, setBusyId] = useState<number | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
   const [splittingItem, setSplittingItem] = useState<PendingTransaction | null>(null)
+  const [cardModalOpen, setCardModalOpen] = useState(false)
+  const [cardStartIndex, setCardStartIndex] = useState(0)
 
   const loadQueue = async () => {
     setLoading(true)
@@ -125,9 +129,9 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
   }
 
   const getDraft = (item: PendingTransaction) =>
-    drafts[item.id] || { name: item.proposed_name, category: item.proposed_category }
+    drafts[item.id] || { name: item.proposed_name, category: item.proposed_category, notes: '' }
 
-  const setDraft = (item: PendingTransaction, patch: Partial<{ name: string; category: string }>) => {
+  const setDraft = (item: PendingTransaction, patch: Partial<{ name: string; category: string; notes: string }>) => {
     setDrafts((prev) => ({
       ...prev,
       [item.id]: { ...getDraft(item), ...patch },
@@ -141,6 +145,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
       await api.approvePending(item.id, {
         name: d.name,
         category: d.category,
+        notes: d.notes,
         learn_rule: learnRules,
       })
       await loadQueue()
@@ -250,7 +255,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setShowUpload((v) => !v)}
@@ -259,6 +264,20 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
             <Upload className="h-3.5 w-3.5 text-teal-700" />
             {showUpload ? 'Hide Uploader' : 'Upload Statement CSV'}
           </button>
+
+          {visibleItems.some((it) => it.status === 'pending') && (
+            <button
+              type="button"
+              onClick={() => {
+                setCardStartIndex(0)
+                setCardModalOpen(true)
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-slate-800"
+            >
+              <Layers className="h-3.5 w-3.5" />
+              Review as Cards ({visibleItems.filter((it) => it.status === 'pending').length})
+            </button>
+          )}
 
           {queueData && queueData.counts.high_ready > 0 && (
             <button
@@ -637,7 +656,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
       <div className="rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         {visibleItems.length > 0 ? (
           <div className="divide-y divide-slate-100">
-            {visibleItems.map((item) => {
+            {visibleItems.map((item, idx) => {
               const draft = getDraft(item)
               const isBusy = busyId === item.id
 
@@ -731,6 +750,18 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                         <button
                           type="button"
                           disabled={isBusy}
+                          onClick={() => {
+                            setCardStartIndex(idx)
+                            setCardModalOpen(true)
+                          }}
+                          title="Review as pop-up card"
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
                           onClick={() => setSplittingItem(item)}
                           title="Split across categories"
                           className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
@@ -787,6 +818,23 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
           </div>
         )}
       </div>
+
+      {cardModalOpen && (
+        <ReviewCardModal
+          items={visibleItems.filter((it) => it.status === 'pending')}
+          initialIndex={cardStartIndex}
+          categories={categories}
+          learnRules={learnRules}
+          onToggleLearnRules={setLearnRules}
+          getDraft={getDraft}
+          setDraft={setDraft}
+          onApprove={handleApprove}
+          onSkip={handleSkip}
+          onSplit={(item) => setSplittingItem(item)}
+          onClose={() => setCardModalOpen(false)}
+          busyId={busyId}
+        />
+      )}
 
       {splittingItem && (
         <SplitModal
