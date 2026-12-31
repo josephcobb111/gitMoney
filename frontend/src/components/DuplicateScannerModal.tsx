@@ -36,7 +36,7 @@ export function DuplicateScannerModal({ onClose, onDataChanged }: DuplicateScann
     setLoading(true)
     try {
       const res = await api.scanDuplicates({
-        max_days: 2,
+        max_days: 0,
         start_date: computeStartDate(scope),
       })
       setScan(res)

@@ -126,11 +126,11 @@ def list_transactions(
 
 @router.get("/duplicates")
 def scan_database_duplicates(
-    max_days: int = Query(default=2, ge=0, le=7),
+    max_days: int = Query(default=0, ge=0, le=7),
     start_date: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
     end_date: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
 ):
-    """Scan the transactions database for potential duplicate entries."""
+    """Scan the transactions database for potential duplicate entries (exact date & amount by default)."""
     where = ["1=1"]
     params: list[str] = []
     if start_date:
