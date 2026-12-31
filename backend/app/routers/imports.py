@@ -212,6 +212,40 @@ def delete_batch(batch_id: int):
     return {"deleted_batch_id": batch_id}
 
 
+@router.post("/batches/{batch_id}/cancel")
+def cancel_batch(batch_id: int):
+    """Cancel an in-progress import by discarding its unapproved rows.
+
+    If no rows from the batch were approved into the ledger, the batch record
+    itself is also removed. Already-approved ledger transactions are never touched.
+    """
+    with db_session() as conn:
+        batch = conn.execute("SELECT id FROM import_batches WHERE id = ?", (batch_id,)).fetchone()
+        if not batch:
+            raise HTTPException(status_code=404, detail="Import batch not found")
+
+        removed_cur = conn.execute(
+            "DELETE FROM pending_transactions WHERE batch_id = ? AND status != 'approved'",
+            (batch_id,),
+        )
+        remaining_approved = int(
+            conn.execute(
+                "SELECT COUNT(*) AS cnt FROM pending_transactions WHERE batch_id = ? AND status = 'approved'",
+                (batch_id,),
+            ).fetchone()["cnt"]
+        )
+        batch_deleted = False
+        if remaining_approved == 0:
+            conn.execute("DELETE FROM import_batches WHERE id = ?", (batch_id,))
+            batch_deleted = True
+
+    return {
+        "cancelled_batch_id": batch_id,
+        "removed_count": removed_cur.rowcount,
+        "batch_deleted": batch_deleted,
+    }
+
+
 @router.get("/pending")
 def list_pending(
     batch_id: Optional[int] = None,

@@ -145,7 +145,25 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
     assert rescore.status_code == 200
     assert rescore.json()["rescored"] >= 1
 
-    # Delete batch
+    # Cancel remaining in-progress rows from partially approved batch (keeps approved ledger rows)
+    cancel_partial = client.post(f"/api/imports/batches/{up_data['batch_id']}/cancel")
+    assert cancel_partial.status_code == 200
+    assert cancel_partial.json()["batch_deleted"] is False
+    assert cancel_partial.json()["removed_count"] >= 1
+
+    # Upload a brand-new batch and cancel it completely before approving anything
+    up2 = client.post(
+        "/api/imports/upload",
+        files={"file": ("capone_cancel.csv", csv_content, "text/csv")},
+        data={"account_label": "Capital One Card"},
+    )
+    assert up2.status_code == 200
+    cancel_full = client.post(f"/api/imports/batches/{up2.json()['batch_id']}/cancel")
+    assert cancel_full.status_code == 200
+    assert cancel_full.json()["batch_deleted"] is True
+    assert cancel_full.json()["removed_count"] == 4
+
+    # Delete original batch record cleanly
     del_batch = client.delete(f"/api/imports/batches/{up_data['batch_id']}")
     assert del_batch.status_code == 200
 

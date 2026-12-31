@@ -13,6 +13,7 @@ import {
   Trash2,
   Upload,
   X,
+  XCircle,
 } from 'lucide-react'
 import { api } from '../api'
 import { CategoryPicker } from '../components/CategoryPicker'
@@ -203,6 +204,33 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
       setBulkBusy(false)
     }
   }
+
+  const handleCancelBatch = async (batch: ImportBatch) => {
+    const unapprovedTotal = batch.pending_count + batch.skipped_count
+    const msg =
+      batch.approved_count > 0
+        ? `Cancel remaining ${unapprovedTotal} unapproved row(s) from "${batch.filename}"? Your ${batch.approved_count} already-approved transaction(s) will stay in your ledger.`
+        : `Cancel import "${batch.filename}"? This will discard all ${unapprovedTotal} unapproved transaction(s) from this file and nothing will be added to your ledger.`
+    if (!confirm(msg)) return
+
+    setBulkBusy(true)
+    setError('')
+    try {
+      const res = await api.cancelBatch(batch.id)
+      if (selectedBatchId === batch.id) {
+        setSelectedBatchId(undefined)
+      }
+      setUploadBanner(`Cancelled import "${batch.filename}" (${res.removed_count} unapproved row(s) discarded).`)
+      await loadQueue()
+      onDataChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to cancel import')
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const inProgressBatches = batches.filter((b) => b.pending_count > 0 || (b.skipped_count > 0 && b.approved_count === 0))
 
   const visibleItems = (queueData?.items || []).filter((item) => {
     if (tab === 'needs_attention') {
@@ -444,6 +472,76 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {/* In-Progress Imports Bar */}
+      {inProgressBatches.length > 0 && (
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+              In-Progress {inProgressBatches.length === 1 ? 'Import' : `Imports (${inProgressBatches.length})`}
+            </span>
+            {selectedBatchId !== undefined && inProgressBatches.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setSelectedBatchId(undefined)}
+                className="text-xs font-medium text-teal-700 hover:text-teal-800"
+              >
+                Show all imports
+              </button>
+            )}
+          </div>
+          <div className="space-y-2">
+            {inProgressBatches.map((batch) => {
+              const isSelected = selectedBatchId === batch.id
+              return (
+                <div
+                  key={batch.id}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 transition ${
+                    isSelected
+                      ? 'border-teal-300 bg-teal-50/50'
+                      : 'border-slate-200/80 bg-slate-50/60 hover:border-slate-300'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBatchId(isSelected ? undefined : batch.id)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 shrink-0 text-teal-700" />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate text-sm font-semibold text-slate-900">{batch.filename}</span>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
+                          {batch.account_label || institutionLabel(batch.institution)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                        <span className="tabular-nums font-medium text-teal-700">{batch.pending_count} pending</span>
+                        {batch.approved_count > 0 && (
+                          <span className="tabular-nums text-emerald-700">&bull; {batch.approved_count} approved</span>
+                        )}
+                        {batch.skipped_count > 0 && (
+                          <span className="tabular-nums text-slate-400">&bull; {batch.skipped_count} skipped</span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => handleCancelBatch(batch)}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-50 disabled:opacity-50"
+                  >
+                    <XCircle className="h-3.5 w-3.5" />
+                    Cancel Import
+                  </button>
+                </div>
+              )
+            })}
+          </div>
         </div>
       )}
 

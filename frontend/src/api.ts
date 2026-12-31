@@ -170,6 +170,12 @@ export const api = {
   deleteBatch: (batchId: number) =>
     request<{ deleted_batch_id: number }>(`/api/imports/batches/${batchId}`, { method: 'DELETE' }),
 
+  cancelBatch: (batchId: number) =>
+    request<{ cancelled_batch_id: number; removed_count: number; batch_deleted: boolean }>(
+      `/api/imports/batches/${batchId}/cancel`,
+      { method: 'POST' },
+    ),
+
   getPending: (params?: {
     batch_id?: number
     status?: string
