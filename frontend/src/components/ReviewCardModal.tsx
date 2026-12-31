@@ -375,7 +375,13 @@ export function ReviewCardModal({
                     title="Track this expense as HSA eligible for future reimbursement (Shortcut: H)"
                   >
                     <HeartPulse className={`h-3.5 w-3.5 ${draft.is_hsa_eligible ? 'text-sky-600' : 'text-slate-400'}`} />
-                    <span>{draft.is_hsa_eligible ? 'HSA Eligible' : 'Mark HSA Eligible'}</span>
+                    <span>
+                      {draft.is_hsa_eligible
+                        ? current.is_hsa_eligible
+                          ? 'HSA Eligible (Suggested)'
+                          : 'HSA Eligible'
+                        : 'Mark HSA Eligible'}
+                    </span>
                   </button>
 
                   <input

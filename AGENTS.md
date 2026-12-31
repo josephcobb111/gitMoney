@@ -109,8 +109,10 @@ Preserve these invariants when modifying backend or frontend code:
 9. **First-Pass `"Other"` Deferral & Resolve Other Workflow:**
    - Merchants listed in `app_settings['defer_to_other_merchants']` (default `["amazon", "amzn", "instacart"]`, configurable in Settings) default to `"Other"` on first-pass import (unless overridden by an explicit manual rule) and are excluded from auto-learned rule locking.
    - `ResolveOtherModal` provides a dedicated card-based second pass (with timeframe filter, inline rename, split, HSA toggle, and full category expansion) to eliminate `"Other"` transactions.
-10. **HSA Reimbursement Tracking:**
+10. **HSA Reimbursement Tracking & Prediction:**
     - `transactions.is_hsa_eligible` and `pending_transactions.is_hsa_eligible` (auto-migrated non-destructively in `init_db`) track HSA-eligible expenses across Card Review, List Review, Manual Entry, Split, and Ledger, with an `HSA Eligible Only` filter and `/api/export/hsa-csv` export (leaving the 5-column Google Sheets export unchanged).
+    - `OfflineCategorizer.predict_hsa_eligible` automatically pre-suggests HSA eligibility offline using previously marked HSA merchants, Health/Medical/Dental/Vision categories, and medical/pharmacy keywords while excluding non-eligible items (insurance premiums, gyms, spas) and transfers.
+    - `POST /api/imports/batches/cancel-all` cancels all in-progress multi-file imports in one action without modifying already-approved ledger transactions.
 
 ## Roadmap / Future Enhancements
 Planned future enhancements discussed with the user (do not build unless asked):

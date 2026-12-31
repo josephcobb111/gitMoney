@@ -178,6 +178,9 @@ export const api = {
       { method: 'POST' },
     ),
 
+  cancelAllBatches: () =>
+    request<{ removed_count: number; deleted_batches: number }>('/api/imports/batches/cancel-all', { method: 'POST' }),
+
   getPending: (params?: {
     batch_id?: number
     status?: string

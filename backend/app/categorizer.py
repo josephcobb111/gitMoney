@@ -79,9 +79,26 @@ class Prediction:
     confidence_level: str
     reason: str
     suggested_name: str
+    is_hsa_eligible: bool = False
 
 
 DEFAULT_DEFER_TO_OTHER = ["amazon", "amzn", "instacart"]
+
+HSA_KEYWORD_RE = re.compile(
+    r"\b(?:pharmacy|cvs|walgreens|rite\s*aid|dental|dentist|orthodont\w*|optometr\w*|optician|"
+    r"eyecare|eye\s*care|lenscrafters|warby\s*parker|urgent\s*care|hospital|clinic|medical|"
+    r"physical\s*therapy|chiropract\w*|pediatr\w*|dermatol\w*|labcorp|quest\s*diag\w*|"
+    r"radiolog\w*|anesthes\w*|prescription|mychart|copay|co-pay|fsa|hsa|doctor|dds|dmd)\b",
+    re.IGNORECASE,
+)
+
+HSA_EXCLUSION_RE = re.compile(
+    r"\b(?:insurance|premium|anthem|blue\s*cross|bcbs|unitedhealth|aetna|cigna|humana|"
+    r"delta\s*dental|gym|fitness|peloton|ymca|orangetheory|crossfit|spa|salon)\b",
+    re.IGNORECASE,
+)
+
+HSA_ELIGIBLE_CATEGORIES = {"health", "medical", "healthcare", "dental", "vision"}
 
 
 def get_defer_to_other_merchants(conn: sqlite3.Connection) -> list[str]:
@@ -198,6 +215,7 @@ class OfflineCategorizer:
         self._pipeline: Optional[Pipeline] = None
         self._history_map: dict[str, Counter[str]] = {}
         self._name_pref_map: dict[str, Counter[str]] = {}
+        self._hsa_merchants: set[str] = set()
         self._fallback_category: str = "Miscellaneous"
 
     def invalidate(self) -> None:
@@ -214,7 +232,7 @@ class OfflineCategorizer:
             return
 
         rows = conn.execute("""
-            SELECT name, raw_description, category
+            SELECT name, raw_description, category, is_hsa_eligible
             FROM transactions
             WHERE category IS NOT NULL AND TRIM(category) != ''
             ORDER BY date ASC
@@ -222,6 +240,7 @@ class OfflineCategorizer:
 
         history_map: dict[str, Counter[str]] = defaultdict(Counter)
         name_pref_map: dict[str, Counter[str]] = defaultdict(Counter)
+        hsa_merchants: set[str] = set()
         cat_counts: Counter[str] = Counter()
         texts: list[str] = []
         labels: list[str] = []
@@ -230,6 +249,7 @@ class OfflineCategorizer:
             cat = r["category"].strip()
             name = (r["name"] or "").strip()
             raw = (r["raw_description"] or "").strip()
+            is_hsa = bool(r["is_hsa_eligible"])
             cat_counts[cat] += 1
 
             for src in (name, raw):
@@ -240,6 +260,8 @@ class OfflineCategorizer:
                     history_map[norm][cat] += 1
                     if name:
                         name_pref_map[norm][name] += 1
+                    if is_hsa:
+                        hsa_merchants.add(norm)
 
             combined = f"{name} {raw}".strip()
             if combined:
@@ -248,6 +270,7 @@ class OfflineCategorizer:
 
         self._history_map = dict(history_map)
         self._name_pref_map = dict(name_pref_map)
+        self._hsa_merchants = hsa_merchants
         if cat_counts:
             self._fallback_category = cat_counts.most_common(1)[0][0]
         else:
@@ -330,7 +353,50 @@ class OfflineCategorizer:
                 return rule
         return None
 
+    def predict_hsa_eligible(
+        self,
+        raw_description: str,
+        clean_name: str,
+        predicted_category: str,
+        is_likely_transfer: bool = False,
+    ) -> bool:
+        """Predict whether a transaction is likely HSA-eligible based on history, category, and medical keywords."""
+        if is_likely_transfer:
+            return False
+
+        combined = f"{raw_description} {clean_name}"
+        if HSA_EXCLUSION_RE.search(combined):
+            return False
+
+        norm = normalize_merchant(raw_description)
+        if norm and norm in self._hsa_merchants:
+            return True
+
+        if predicted_category.strip().lower() in HSA_ELIGIBLE_CATEGORIES:
+            return True
+
+        if HSA_KEYWORD_RE.search(combined):
+            return True
+
+        return False
+
     def predict(
+        self,
+        conn: sqlite3.Connection,
+        raw_description: str,
+        amount: float = 0.0,
+        is_likely_transfer: bool = False,
+    ) -> Prediction:
+        pred = self._predict_category(conn, raw_description, amount)
+        pred.is_hsa_eligible = self.predict_hsa_eligible(
+            raw_description,
+            pred.suggested_name,
+            pred.category,
+            is_likely_transfer=is_likely_transfer,
+        )
+        return pred
+
+    def _predict_category(
         self,
         conn: sqlite3.Connection,
         raw_description: str,

@@ -298,6 +298,28 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
     }
   }
 
+  const handleCancelAllBatches = async () => {
+    const totalUnapproved = inProgressBatches.reduce((sum, b) => sum + b.pending_count + b.skipped_count, 0)
+    const msg = `Cancel all ${inProgressBatches.length} in-progress imports? This will discard ${totalUnapproved} unapproved transaction(s). Any already-approved ledger transactions will stay intact.`
+    if (!confirm(msg)) return
+
+    setBulkBusy(true)
+    setError('')
+    try {
+      const res = await api.cancelAllBatches()
+      setSelectedBatchId(undefined)
+      setUploadBanner(
+        `Cancelled all in-progress imports (${res.removed_count} unapproved row(s) discarded across ${inProgressBatches.length} file(s)).`,
+      )
+      await loadQueue(null)
+      onDataChanged()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to cancel imports')
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
   const inProgressBatches = batches.filter((b) => b.pending_count > 0 || (b.skipped_count > 0 && b.approved_count === 0))
 
   const visibleItems = (queueData?.items || []).filter((item) => {
@@ -614,19 +636,32 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
       {/* In-Progress Imports Bar */}
       {inProgressBatches.length > 0 && (
         <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-          <div className="mb-2.5 flex items-center justify-between">
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               In-Progress {inProgressBatches.length === 1 ? 'Import' : `Imports (${inProgressBatches.length})`}
             </span>
-            {selectedBatchId !== undefined && inProgressBatches.length > 1 && (
-              <button
-                type="button"
-                onClick={() => setSelectedBatchId(undefined)}
-                className="text-xs font-medium text-teal-700 hover:text-teal-800"
-              >
-                Show all imports
-              </button>
-            )}
+            <div className="flex items-center gap-2">
+              {selectedBatchId !== undefined && inProgressBatches.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedBatchId(undefined)}
+                  className="text-xs font-medium text-teal-700 hover:text-teal-800"
+                >
+                  Show all imports
+                </button>
+              )}
+              {inProgressBatches.length > 1 && (
+                <button
+                  type="button"
+                  disabled={bulkBusy}
+                  onClick={handleCancelAllBatches}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <XCircle className="h-3.5 w-3.5" />
+                  Cancel All Imports ({inProgressBatches.length})
+                </button>
+              )}
+            </div>
           </div>
           <div className="space-y-2">
             {inProgressBatches.map((batch) => {

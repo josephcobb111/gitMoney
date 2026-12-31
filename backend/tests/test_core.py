@@ -434,3 +434,34 @@ def test_hsa_eligibility_and_defer_to_other_workflow(client: TestClient):
     s_upd = client.patch("/api/settings", json={"defer_to_other_merchants": ["amazon", "instacart", "target"]})
     assert s_upd.status_code == 200
     assert "target" in s_upd.json()["defer_to_other_merchants"]
+
+    # Verify automatic offline HSA prediction & Cancel All Imports across multiple files
+    hsa_csv_1 = (
+        "Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n"
+        "2026-03-10,2026-03-11,1234,CVS PHARMACY #102,Health,24.99,\n"
+        "2026-03-11,2026-03-12,1234,ANTHEM HEALTH INSURANCE,Insurance,320.00,\n"
+    ).encode("utf-8")
+    hsa_csv_2 = (
+        "Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n"
+        "2026-03-12,2026-03-13,1234,METRO DENTAL CLINIC,Health,185.00,\n"
+        "2026-03-13,2026-03-14,1234,CITY FITNESS GYM,Health,50.00,\n"
+    ).encode("utf-8")
+
+    u1 = client.post("/api/imports/upload", files={"file": ("batch1.csv", hsa_csv_1, "text/csv")})
+    u2 = client.post("/api/imports/upload", files={"file": ("batch2.csv", hsa_csv_2, "text/csv")})
+    assert u1.status_code == 200 and u2.status_code == 200
+
+    p1 = {it["raw_description"]: it for it in u1.json()["items"]}
+    p2 = {it["raw_description"]: it for it in u2.json()["items"]}
+    assert p1["CVS PHARMACY #102"]["is_hsa_eligible"] is True
+    assert p1["ANTHEM HEALTH INSURANCE"]["is_hsa_eligible"] is False
+    assert p2["METRO DENTAL CLINIC"]["is_hsa_eligible"] is True
+    assert p2["CITY FITNESS GYM"]["is_hsa_eligible"] is False
+
+    # Cancel all in-progress imports at once (1 unapproved from march.csv + 4 from batch1/batch2 = 5)
+    cancel_all = client.post("/api/imports/batches/cancel-all")
+    assert cancel_all.status_code == 200
+    assert cancel_all.json()["removed_count"] == 5
+    assert client.get("/api/imports/pending?status=pending").json()["counts"]["pending"] == 0
+    # Already-approved ledger transactions remain untouched
+    assert client.get("/api/transactions?hsa_only=true").json()["total_count"] == 1

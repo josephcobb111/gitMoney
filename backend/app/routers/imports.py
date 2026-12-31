@@ -119,7 +119,12 @@ async def upload_statement(
             else:
                 is_dup = True
 
-            pred = categorizer.predict(conn, item.raw_description, item.amount)
+            pred = categorizer.predict(
+                conn,
+                item.raw_description,
+                item.amount,
+                is_likely_transfer=item.is_likely_transfer,
+            )
             ensure_category_exists(conn, pred.category)
 
             if is_dup:
@@ -135,8 +140,8 @@ async def upload_statement(
                     batch_id, raw_description, proposed_name, date, amount, account,
                     proposed_category, confidence, confidence_level, reason,
                     is_duplicate, duplicate_of_id, is_likely_transfer, transfer_reason,
-                    status, external_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                    is_hsa_eligible, status, external_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
                 """,
                 (
                     batch_id,
@@ -153,6 +158,7 @@ async def upload_statement(
                     dup_id,
                     1 if item.is_likely_transfer else 0,
                     item.transfer_reason,
+                    1 if pred.is_hsa_eligible else 0,
                     item.external_hash,
                     now,
                 ),
@@ -211,6 +217,33 @@ def delete_batch(batch_id: int):
         if cur.rowcount == 0:
             raise HTTPException(status_code=404, detail="Import batch not found")
     return {"deleted_batch_id": batch_id}
+
+
+@router.post("/batches/cancel-all")
+def cancel_all_batches():
+    """Cancel all in-progress imports by discarding all unapproved pending/skipped rows.
+
+    Any batch with zero approved rows is removed completely; already-approved ledger
+    transactions are never modified.
+    """
+    with db_session() as conn:
+        removed_cur = conn.execute("DELETE FROM pending_transactions WHERE status != 'approved'")
+        empty_batches = conn.execute("""
+            SELECT b.id
+            FROM import_batches b
+            LEFT JOIN pending_transactions p ON p.batch_id = b.id AND p.status = 'approved'
+            GROUP BY b.id
+            HAVING COUNT(p.id) = 0
+            """).fetchall()
+        deleted_batch_ids = [int(r["id"]) for r in empty_batches]
+        if deleted_batch_ids:
+            placeholders = ",".join("?" for _ in deleted_batch_ids)
+            conn.execute(f"DELETE FROM import_batches WHERE id IN ({placeholders})", deleted_batch_ids)
+
+    return {
+        "removed_count": removed_cur.rowcount,
+        "deleted_batches": len(deleted_batch_ids),
+    }
 
 
 @router.post("/batches/{batch_id}/cancel")
@@ -537,14 +570,20 @@ def rescore_pending():
     with db_session() as conn:
         rows = conn.execute("SELECT * FROM pending_transactions WHERE status = 'pending'").fetchall()
         for r in rows:
-            pred = categorizer.predict(conn, r["raw_description"], float(r["amount"]))
             is_transfer, transfer_reason = detect_transfer(r["raw_description"], float(r["amount"]))
+            effective_transfer = is_transfer or bool(r["is_likely_transfer"])
+            pred = categorizer.predict(
+                conn,
+                r["raw_description"],
+                float(r["amount"]),
+                is_likely_transfer=effective_transfer,
+            )
             ensure_category_exists(conn, pred.category)
             conn.execute(
                 """
                 UPDATE pending_transactions
                 SET proposed_name = ?, proposed_category = ?, confidence = ?, confidence_level = ?,
-                    reason = ?, is_likely_transfer = ?, transfer_reason = ?
+                    reason = ?, is_likely_transfer = ?, transfer_reason = ?, is_hsa_eligible = ?
                 WHERE id = ?
                 """,
                 (
@@ -553,8 +592,9 @@ def rescore_pending():
                     pred.confidence,
                     pred.confidence_level,
                     pred.reason,
-                    1 if is_transfer else int(r["is_likely_transfer"]),
+                    1 if effective_transfer else 0,
                     transfer_reason or (r["transfer_reason"] or ""),
+                    1 if (pred.is_hsa_eligible or bool(r["is_hsa_eligible"])) else 0,
                     int(r["id"]),
                 ),
             )
