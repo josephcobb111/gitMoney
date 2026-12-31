@@ -294,31 +294,28 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
                 </div>
               </div>
 
-              <div>
-                <div className="mb-1.5 text-[11px] font-medium text-slate-500">All Categories</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {nonOtherAll.map((cat) => {
-                    const selected = draftCategory === cat.name
-                    return (
-                      <button
-                        key={cat.id}
-                        type="button"
-                        onClick={() => setDraftCategory(cat.name)}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
-                          selected
-                            ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
-                            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: selected ? '#FFFFFF' : cat.color }}
-                        />
-                        <span>{cat.name}</span>
-                      </button>
-                    )
-                  })}
-                </div>
+              <div className="flex flex-wrap gap-1.5">
+                {nonOtherAll.map((cat) => {
+                  const selected = draftCategory === cat.name
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setDraftCategory(cat.name)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition ${
+                        selected
+                          ? 'border-teal-700 bg-teal-700 text-white shadow-xs'
+                          : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <span
+                        className="h-2 w-2 rounded-full"
+                        style={{ backgroundColor: selected ? '#FFFFFF' : cat.color }}
+                      />
+                      <span>{cat.name}</span>
+                    </button>
+                  )
+                })}
               </div>
             </div>
 
