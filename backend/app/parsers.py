@@ -73,6 +73,14 @@ TRANSFER_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         "Likely internal bank transfer",
     ),
     (
+        re.compile(
+            r"\b(?:credit[-\s]*cash\s*back|cash\s*back(?:\s*(?:credit|redemption|bonus|reward))?|"
+            r"cashback(?:\s*(?:credit|bonus|reward))?|rewards?\s+(?:credit|redemption)|statement\s+credit)\b",
+            re.I,
+        ),
+        "Likely cash back / rewards credit",
+    ),
+    (
         re.compile(r"\b(direct deposit|payroll|salary|interest paid|monthly interest|dividend|tax refund)\b", re.I),
         "Likely income / deposit",
     ),

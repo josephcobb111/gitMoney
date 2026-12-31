@@ -409,6 +409,8 @@ def test_simplified_display_names_and_transfer_detection():
     assert is_t4 is True
     is_t5, _ = detect_transfer("Move funds to Main Acct ****8765", 300.0, known_account_numbers={"8765"})
     assert is_t5 is True
+    is_t6, _ = detect_transfer("CREDIT-CASH BACK XW9-0AA", -25.00)
+    assert is_t6 is True
 
 
 def test_hsa_eligibility_and_defer_to_other_workflow(client: TestClient):
