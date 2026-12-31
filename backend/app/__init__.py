@@ -1,0 +1,1 @@
+"""gitMoney backend package."""

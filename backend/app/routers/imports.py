@@ -1,0 +1,488 @@
+"""CSV statement import, preview, and Review & Approve Queue endpoints."""
+
+from __future__ import annotations
+
+import json
+from typing import Optional
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+
+from ..categorizer import categorizer
+from ..database import db_session, ensure_category_exists, format_sheets_timestamp, utc_now_iso
+from ..models import (
+    BulkApproveRequest,
+    ColumnMapping,
+    CsvPreviewOut,
+    ImportBatchOut,
+    PendingApproveRequest,
+    PendingTransactionOut,
+    PendingUpdate,
+    SplitRequest,
+)
+from ..parsers import find_duplicate_transaction, parse_csv_transactions, preview_csv
+
+router = APIRouter(prefix="/api/imports", tags=["imports"])
+
+
+def _row_to_pending(r) -> PendingTransactionOut:
+    return PendingTransactionOut(
+        id=int(r["id"]),
+        batch_id=int(r["batch_id"]),
+        raw_description=r["raw_description"],
+        proposed_name=r["proposed_name"],
+        date=r["date"],
+        amount=round(float(r["amount"]), 2),
+        account=r["account"],
+        proposed_category=r["proposed_category"],
+        confidence=round(float(r["confidence"]), 3),
+        confidence_level=r["confidence_level"],
+        reason=r["reason"],
+        is_duplicate=bool(r["is_duplicate"]),
+        duplicate_of_id=int(r["duplicate_of_id"]) if r["duplicate_of_id"] is not None else None,
+        is_likely_transfer=bool(r["is_likely_transfer"]),
+        transfer_reason=r["transfer_reason"] or "",
+        status=r["status"],
+    )
+
+
+@router.post("/preview", response_model=CsvPreviewOut)
+async def preview_statement(file: UploadFile = File(...)):
+    content = await file.read()
+    try:
+        return preview_csv(content)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/upload")
+async def upload_statement(
+    file: UploadFile = File(...),
+    account_label: str = Form(default=""),
+    mapping_json: Optional[str] = Form(default=None),
+):
+    content = await file.read()
+    mapping_override: Optional[ColumnMapping] = None
+    if mapping_json and mapping_json.strip():
+        try:
+            mapping_override = ColumnMapping(**json.loads(mapping_json))
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid column mapping: {exc}") from exc
+
+    try:
+        institution, parsed_rows = parse_csv_transactions(
+            content,
+            account_label=account_label,
+            mapping_override=mapping_override,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not parsed_rows:
+        raise HTTPException(status_code=400, detail="No valid transaction rows could be parsed from this CSV.")
+
+    now = utc_now_iso()
+    filename = file.filename or "statement.csv"
+    acct_display = account_label.strip() or parsed_rows[0].account
+
+    with db_session() as conn:
+        batch_cur = conn.execute(
+            """
+            INSERT INTO import_batches (filename, institution, account_label, row_count, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (filename, institution, acct_display, len(parsed_rows), now),
+        )
+        batch_id = int(batch_cur.lastrowid)
+
+        inserted_rows: list[PendingTransactionOut] = []
+        dup_count = 0
+        transfer_count = 0
+        high_conf_count = 0
+
+        for item in parsed_rows:
+            dup_id = find_duplicate_transaction(
+                conn,
+                date_iso=item.date,
+                raw_description=item.raw_description,
+                amount=item.amount,
+                external_hash=item.external_hash,
+            )
+            # Also check if an identical pending item is already sitting in the queue
+            if dup_id is None:
+                pend_dup = conn.execute(
+                    "SELECT id FROM pending_transactions WHERE external_hash = ? AND status = 'pending' LIMIT 1",
+                    (item.external_hash,),
+                ).fetchone()
+                is_dup = pend_dup is not None
+            else:
+                is_dup = True
+
+            pred = categorizer.predict(conn, item.raw_description, item.amount)
+            ensure_category_exists(conn, pred.category)
+
+            if is_dup:
+                dup_count += 1
+            if item.is_likely_transfer:
+                transfer_count += 1
+            if pred.confidence_level == "high" and not is_dup and not item.is_likely_transfer:
+                high_conf_count += 1
+
+            cur = conn.execute(
+                """
+                INSERT INTO pending_transactions (
+                    batch_id, raw_description, proposed_name, date, amount, account,
+                    proposed_category, confidence, confidence_level, reason,
+                    is_duplicate, duplicate_of_id, is_likely_transfer, transfer_reason,
+                    status, external_hash, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                """,
+                (
+                    batch_id,
+                    item.raw_description,
+                    pred.suggested_name,
+                    item.date,
+                    item.amount,
+                    item.account,
+                    pred.category,
+                    pred.confidence,
+                    pred.confidence_level,
+                    pred.reason,
+                    1 if is_dup else 0,
+                    dup_id,
+                    1 if item.is_likely_transfer else 0,
+                    item.transfer_reason,
+                    item.external_hash,
+                    now,
+                ),
+            )
+            row = conn.execute("SELECT * FROM pending_transactions WHERE id = ?", (cur.lastrowid,)).fetchone()
+            inserted_rows.append(_row_to_pending(row))
+
+    return {
+        "batch_id": batch_id,
+        "filename": filename,
+        "institution": institution,
+        "account_label": acct_display,
+        "total_imported": len(inserted_rows),
+        "duplicate_flagged": dup_count,
+        "transfer_flagged": transfer_count,
+        "high_confidence_ready": high_conf_count,
+        "items": inserted_rows,
+    }
+
+
+@router.get("/batches", response_model=list[ImportBatchOut])
+def list_batches():
+    with db_session() as conn:
+        rows = conn.execute(
+            """
+            SELECT
+                b.*,
+                COALESCE(SUM(CASE WHEN p.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count,
+                COALESCE(SUM(CASE WHEN p.status = 'approved' THEN 1 ELSE 0 END), 0) AS approved_count,
+                COALESCE(SUM(CASE WHEN p.status = 'skipped' THEN 1 ELSE 0 END), 0) AS skipped_count
+            FROM import_batches b
+            LEFT JOIN pending_transactions p ON p.batch_id = b.id
+            GROUP BY b.id
+            ORDER BY b.id DESC
+            LIMIT 50
+            """
+        ).fetchall()
+    return [
+        ImportBatchOut(
+            id=int(r["id"]),
+            filename=r["filename"],
+            institution=r["institution"],
+            account_label=r["account_label"],
+            row_count=int(r["row_count"]),
+            pending_count=int(r["pending_count"]),
+            approved_count=int(r["approved_count"]),
+            skipped_count=int(r["skipped_count"]),
+            created_at=r["created_at"],
+        )
+        for r in rows
+    ]
+
+
+@router.delete("/batches/{batch_id}")
+def delete_batch(batch_id: int):
+    with db_session() as conn:
+        cur = conn.execute("DELETE FROM import_batches WHERE id = ?", (batch_id,))
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Import batch not found")
+    return {"deleted_batch_id": batch_id}
+
+
+@router.get("/pending")
+def list_pending(
+    batch_id: Optional[int] = None,
+    status: str = Query(default="pending", pattern="^(pending|approved|skipped|all)$"),
+    confidence_level: Optional[str] = Query(default=None, pattern="^(high|medium|low)$"),
+    flagged_only: bool = False,
+):
+    where = ["1=1"]
+    params: list = []
+
+    if batch_id is not None:
+        where.append("batch_id = ?")
+        params.append(batch_id)
+    if status != "all":
+        where.append("status = ?")
+        params.append(status)
+    if confidence_level:
+        where.append("confidence_level = ?")
+        params.append(confidence_level)
+    if flagged_only:
+        where.append("(is_duplicate = 1 OR is_likely_transfer = 1)")
+
+    with db_session() as conn:
+        rows = conn.execute(
+            f"""
+            SELECT * FROM pending_transactions
+            WHERE {' AND '.join(where)}
+            ORDER BY date DESC, id ASC
+            """,
+            params,
+        ).fetchall()
+
+        counts = conn.execute(
+            """
+            SELECT
+                COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
+                COALESCE(SUM(CASE WHEN status = 'pending' AND confidence_level = 'high' AND is_duplicate = 0 AND is_likely_transfer = 0 THEN 1 ELSE 0 END), 0) AS high_ready,
+                COALESCE(SUM(CASE WHEN status = 'pending' AND (is_duplicate = 1 OR is_likely_transfer = 1) THEN 1 ELSE 0 END), 0) AS flagged,
+                COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) AS approved,
+                COALESCE(SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END), 0) AS skipped
+            FROM pending_transactions
+            """
+        ).fetchone()
+
+    return {
+        "items": [_row_to_pending(r) for r in rows],
+        "counts": {
+            "pending": int(counts["pending"]),
+            "high_ready": int(counts["high_ready"]),
+            "flagged": int(counts["flagged"]),
+            "approved": int(counts["approved"]),
+            "skipped": int(counts["skipped"]),
+        },
+    }
+
+
+@router.patch("/pending/{pending_id}", response_model=PendingTransactionOut)
+def update_pending(pending_id: int, payload: PendingUpdate):
+    with db_session() as conn:
+        existing = conn.execute("SELECT * FROM pending_transactions WHERE id = ?", (pending_id,)).fetchone()
+        if not existing:
+            raise HTTPException(status_code=404, detail="Pending transaction not found")
+
+        updates: dict[str, object] = {}
+        if payload.proposed_name is not None:
+            updates["proposed_name"] = payload.proposed_name.strip()
+        if payload.proposed_category is not None:
+            updates["proposed_category"] = ensure_category_exists(conn, payload.proposed_category)
+        if payload.date is not None:
+            updates["date"] = payload.date
+        if payload.amount is not None:
+            updates["amount"] = round(float(payload.amount), 2)
+
+        if updates:
+            set_sql = ", ".join(f"{k} = ?" for k in updates)
+            conn.execute(f"UPDATE pending_transactions SET {set_sql} WHERE id = ?", [*updates.values(), pending_id])
+
+        row = conn.execute("SELECT * FROM pending_transactions WHERE id = ?", (pending_id,)).fetchone()
+    return _row_to_pending(row)
+
+
+def _approve_single(conn, pending_row, name: str, category: str, date_iso: str, amount: float, notes: str, learn_rule: bool) -> int:
+    cat = ensure_category_exists(conn, category)
+    ts = format_sheets_timestamp()
+    now = utc_now_iso()
+    cur = conn.execute(
+        """
+        INSERT INTO transactions
+            (timestamp, name, raw_description, date, category, amount, account, source, import_batch_id, external_hash, notes, exported_at, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, ?, ?, NULL, ?)
+        """,
+        (
+            ts,
+            name.strip(),
+            pending_row["raw_description"],
+            date_iso,
+            cat,
+            round(float(amount), 2),
+            pending_row["account"] or "Imported CSV",
+            int(pending_row["batch_id"]),
+            pending_row["external_hash"],
+            notes.strip(),
+            now,
+        ),
+    )
+    tx_id = int(cur.lastrowid)
+    conn.execute(
+        """
+        UPDATE pending_transactions
+        SET status = 'approved', proposed_name = ?, proposed_category = ?, date = ?, amount = ?, approved_transaction_id = ?
+        WHERE id = ?
+        """,
+        (name.strip(), cat, date_iso, round(float(amount), 2), tx_id, int(pending_row["id"])),
+    )
+    if learn_rule:
+        categorizer.learn_from_approval(conn, pending_row["raw_description"], name.strip(), cat)
+    else:
+        categorizer.invalidate()
+    return tx_id
+
+
+@router.post("/pending/{pending_id}/approve")
+def approve_pending(pending_id: int, payload: PendingApproveRequest):
+    with db_session() as conn:
+        pending = conn.execute("SELECT * FROM pending_transactions WHERE id = ?", (pending_id,)).fetchone()
+        if not pending:
+            raise HTTPException(status_code=404, detail="Pending transaction not found")
+        if pending["status"] == "approved":
+            raise HTTPException(status_code=400, detail="Pending transaction is already approved")
+
+        tx_id = _approve_single(
+            conn,
+            pending,
+            name=payload.name if payload.name is not None else pending["proposed_name"],
+            category=payload.category if payload.category is not None else pending["proposed_category"],
+            date_iso=payload.date if payload.date is not None else pending["date"],
+            amount=payload.amount if payload.amount is not None else float(pending["amount"]),
+            notes=payload.notes,
+            learn_rule=payload.learn_rule,
+        )
+    return {"approved_pending_id": pending_id, "transaction_id": tx_id}
+
+
+@router.post("/pending/{pending_id}/skip")
+def skip_pending(pending_id: int):
+    with db_session() as conn:
+        cur = conn.execute(
+            "UPDATE pending_transactions SET status = 'skipped' WHERE id = ? AND status = 'pending'",
+            (pending_id,),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Pending transaction not found or not pending")
+    return {"skipped_pending_id": pending_id}
+
+
+@router.post("/pending/{pending_id}/restore")
+def restore_pending(pending_id: int):
+    with db_session() as conn:
+        cur = conn.execute(
+            "UPDATE pending_transactions SET status = 'pending' WHERE id = ? AND status = 'skipped'",
+            (pending_id,),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(status_code=404, detail="Skipped transaction not found")
+    return {"restored_pending_id": pending_id}
+
+
+@router.post("/pending/{pending_id}/split")
+def split_pending(pending_id: int, payload: SplitRequest):
+    with db_session() as conn:
+        pending = conn.execute("SELECT * FROM pending_transactions WHERE id = ?", (pending_id,)).fetchone()
+        if not pending:
+            raise HTTPException(status_code=404, detail="Pending transaction not found")
+        if pending["status"] == "approved":
+            raise HTTPException(status_code=400, detail="Pending transaction is already approved")
+
+        parts_sum = round(sum(float(p.amount) for p in payload.parts), 2)
+        orig_amt = round(float(pending["amount"]), 2)
+        if abs(parts_sum - orig_amt) > 0.02:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Split amounts ({parts_sum:.2f}) must equal original amount ({orig_amt:.2f}).",
+            )
+
+        ts = format_sheets_timestamp()
+        now = utc_now_iso()
+        tx_ids: list[int] = []
+        for part in payload.parts:
+            cat = ensure_category_exists(conn, part.category)
+            cur = conn.execute(
+                """
+                INSERT INTO transactions
+                    (timestamp, name, raw_description, date, category, amount, account, source, import_batch_id, external_hash, notes, exported_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, NULL, 'Split transaction', NULL, ?)
+                """,
+                (
+                    ts,
+                    part.name.strip(),
+                    pending["raw_description"],
+                    pending["date"],
+                    cat,
+                    round(float(part.amount), 2),
+                    pending["account"] or "Imported CSV",
+                    int(pending["batch_id"]),
+                    now,
+                ),
+            )
+            tx_ids.append(int(cur.lastrowid))
+
+        conn.execute(
+            "UPDATE pending_transactions SET status = 'approved', approved_transaction_id = ? WHERE id = ?",
+            (tx_ids[0], pending_id),
+        )
+    categorizer.invalidate()
+    return {"approved_pending_id": pending_id, "transaction_ids": tx_ids}
+
+
+@router.post("/pending/bulk-approve")
+def bulk_approve_pending(payload: BulkApproveRequest):
+    with db_session() as conn:
+        if payload.pending_ids:
+            placeholders = ",".join("?" for _ in payload.pending_ids)
+            rows = conn.execute(
+                f"SELECT * FROM pending_transactions WHERE id IN ({placeholders}) AND status = 'pending'",
+                payload.pending_ids,
+            ).fetchall()
+        else:
+            flag_clause = "AND is_duplicate = 0 AND is_likely_transfer = 0" if payload.exclude_flagged else ""
+            rows = conn.execute(
+                f"""
+                SELECT * FROM pending_transactions
+                WHERE status = 'pending' AND confidence >= ? {flag_clause}
+                """,
+                (payload.min_confidence,),
+            ).fetchall()
+
+        approved_ids: list[int] = []
+        for r in rows:
+            _approve_single(
+                conn,
+                r,
+                name=r["proposed_name"],
+                category=r["proposed_category"],
+                date_iso=r["date"],
+                amount=float(r["amount"]),
+                notes="",
+                learn_rule=payload.learn_rules,
+            )
+            approved_ids.append(int(r["id"]))
+
+    return {"approved_count": len(approved_ids), "approved_pending_ids": approved_ids}
+
+
+@router.post("/pending/rescore")
+def rescore_pending():
+    """Re-run the offline categorizer on all currently pending rows."""
+    categorizer.invalidate()
+    updated = 0
+    with db_session() as conn:
+        rows = conn.execute("SELECT * FROM pending_transactions WHERE status = 'pending'").fetchall()
+        for r in rows:
+            pred = categorizer.predict(conn, r["raw_description"], float(r["amount"]))
+            ensure_category_exists(conn, pred.category)
+            conn.execute(
+                """
+                UPDATE pending_transactions
+                SET proposed_category = ?, confidence = ?, confidence_level = ?, reason = ?
+                WHERE id = ?
+                """,
+                (pred.category, pred.confidence, pred.confidence_level, pred.reason, int(r["id"])),
+            )
+            updated += 1
+    return {"rescored": updated}
