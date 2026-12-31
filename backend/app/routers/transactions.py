@@ -31,6 +31,7 @@ def _row_to_tx(r) -> TransactionOut:
         category=r["category"],
         amount=round(float(r["amount"]), 2),
         account=r["account"],
+        account_number=r["account_number"] or "",
         source=r["source"],
         notes=r["notes"] or "",
         is_hsa_eligible=bool(r["is_hsa_eligible"]),
@@ -129,10 +130,10 @@ def create_transaction(payload: TransactionCreate):
         cur = conn.execute(
             """
             INSERT INTO transactions (
-                timestamp, name, raw_description, date, category, amount, account,
+                timestamp, name, raw_description, date, category, amount, account, account_number,
                 source, notes, is_hsa_eligible, exported_at, created_at
             )
-            VALUES (?, ?, NULL, ?, ?, ?, ?, 'manual', ?, ?, NULL, ?)
+            VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 'manual', ?, ?, NULL, ?)
             """,
             (
                 ts,
@@ -141,6 +142,7 @@ def create_transaction(payload: TransactionCreate):
                 cat,
                 round(float(payload.amount), 2),
                 payload.account.strip() or "Manual",
+                payload.account_number.strip(),
                 payload.notes.strip(),
                 1 if payload.is_hsa_eligible else 0,
                 now,
@@ -169,6 +171,8 @@ def update_transaction(tx_id: int, payload: TransactionUpdate):
             updates["amount"] = round(float(payload.amount), 2)
         if payload.account is not None:
             updates["account"] = payload.account.strip() or "Manual"
+        if payload.account_number is not None:
+            updates["account_number"] = payload.account_number.strip()
         if payload.notes is not None:
             updates["notes"] = payload.notes.strip()
         if payload.is_hsa_eligible is not None:
@@ -215,10 +219,10 @@ def split_transaction(tx_id: int, payload: SplitRequest):
             cur = conn.execute(
                 """
                 INSERT INTO transactions (
-                    timestamp, name, raw_description, date, category, amount, account,
+                    timestamp, name, raw_description, date, category, amount, account, account_number,
                     source, import_batch_id, notes, is_hsa_eligible, exported_at, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
                 """,
                 (
                     existing["timestamp"],
@@ -228,6 +232,7 @@ def split_transaction(tx_id: int, payload: SplitRequest):
                     cat,
                     round(float(part.amount), 2),
                     existing["account"],
+                    existing["account_number"] or "",
                     existing["source"],
                     existing["import_batch_id"],
                     existing["notes"] or "",

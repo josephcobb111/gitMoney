@@ -457,6 +457,9 @@ export function LedgerPage({
                           </td>
                           <td className="px-3 py-3 text-xs text-slate-500">
                             <span>{tx.account}</span>
+                            {tx.account_number && (
+                              <span className="tabular-nums ml-1 text-slate-400">· {tx.account_number}</span>
+                            )}
                             {!tx.exported_at && (
                               <span
                                 title="Not yet exported to Google Sheets CSV"

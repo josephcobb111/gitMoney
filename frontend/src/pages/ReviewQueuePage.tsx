@@ -548,7 +548,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                     </div>
 
                     {q.showMapper && (
-                      <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 lg:grid-cols-6">
+                      <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 lg:grid-cols-7">
                         <MapSelect
                           label="Date Column"
                           headers={q.preview.headers}
@@ -560,6 +560,15 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                           headers={q.preview.headers}
                           value={q.mapping.description_col}
                           onChange={(v) => updateQueuedFile(q.id, { mapping: { ...q.mapping, description_col: v } })}
+                        />
+                        <MapSelect
+                          label="Account #"
+                          headers={q.preview.headers}
+                          value={q.mapping.account_number_col || ''}
+                          allowEmpty
+                          onChange={(v) =>
+                            updateQueuedFile(q.id, { mapping: { ...q.mapping, account_number_col: v || null } })
+                          }
                         />
                         <MapSelect
                           label="Amount (single)"
@@ -833,7 +842,10 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                   {/* Date & Account */}
                   <div className="col-span-2">
                     <div className="tabular-nums text-xs font-medium text-slate-800">{formatShortDate(item.date)}</div>
-                    <div className="mt-0.5 truncate text-[11px] text-slate-400">{item.account}</div>
+                    <div className="mt-0.5 truncate text-[11px] text-slate-400">
+                      {item.account}
+                      {item.account_number ? ` · ${item.account_number}` : ''}
+                    </div>
                   </div>
 
                   {/* Editable Name + Skip Recommendations (raw bank string stays hidden in DB) */}

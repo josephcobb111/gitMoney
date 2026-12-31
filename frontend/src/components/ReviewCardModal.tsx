@@ -4,8 +4,10 @@ import {
   ArrowLeftRight,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   HeartPulse,
   Layers,
   Scissors,
@@ -55,6 +57,7 @@ export function ReviewCardModal({
   const [index, setIndex] = useState(initialIndex)
   const [sessionTotal] = useState(Math.max(items.length, 1))
   const [reviewedCount, setReviewedCount] = useState(0)
+  const [showAllCats, setShowAllCats] = useState(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
 
   const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0
@@ -67,7 +70,19 @@ export function ReviewCardModal({
     }
   }, [index, safeIndex])
 
+  useEffect(() => {
+    setShowAllCats(false)
+  }, [current?.id])
+
   const catLookup = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories])
+  const { topCategories, extraCategories } = useMemo(
+    () => ({
+      topCategories: categories.filter((c) => c.is_top),
+      extraCategories: categories.filter((c) => !c.is_top),
+    }),
+    [categories],
+  )
+  const displayedCategories = showAllCats ? categories : topCategories
 
   const handleApproveCurrent = async () => {
     if (!current || busyId !== null) return
@@ -246,6 +261,11 @@ export function ReviewCardModal({
                     <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
                       {current.account}
                     </span>
+                    {current.account_number && (
+                      <span className="tabular-nums rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                        {current.account_number}
+                      </span>
+                    )}
                   </div>
 
                   <div className="shrink-0 text-right">
@@ -322,9 +342,9 @@ export function ReviewCardModal({
                     </div>
                   </div>
 
-                  {/* All Categories Shown by Default (most common -> least common) */}
+                  {/* Top Categories (most common -> least common) + Show All / Hide Extra toggle */}
                   <div className="flex flex-wrap gap-1.5">
-                    {categories.map((cat) => {
+                    {displayedCategories.map((cat) => {
                       const selected = draft.category === cat.name
                       return (
                         <button
@@ -345,6 +365,26 @@ export function ReviewCardModal({
                         </button>
                       )
                     })}
+
+                    {extraCategories.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowAllCats((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-full border border-dashed border-teal-300 bg-teal-50/40 px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
+                      >
+                        {showAllCats ? (
+                          <>
+                            <ChevronUp className="h-3 w-3" />
+                            Hide extra
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="h-3 w-3" />
+                            Show all ({extraCategories.length} more)
+                          </>
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
 

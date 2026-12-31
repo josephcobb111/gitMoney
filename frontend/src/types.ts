@@ -18,6 +18,7 @@ export interface Transaction {
   category: string
   amount: number
   account: string
+  account_number: string
   source: string
   notes: string
   is_hsa_eligible: boolean
@@ -38,6 +39,7 @@ export interface ColumnMapping {
   debit_col: string | null
   credit_col: string | null
   type_col: string | null
+  account_number_col?: string | null
   invert_sign: boolean
 }
 
@@ -57,6 +59,7 @@ export interface PendingTransaction {
   date: string
   amount: number
   account: string
+  account_number: string
   proposed_category: string
   confidence: number
   confidence_level: 'high' | 'medium' | 'low'

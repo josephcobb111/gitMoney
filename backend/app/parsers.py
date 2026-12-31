@@ -71,6 +71,7 @@ class ParsedRow:
     raw_description: str
     amount: float
     account: str
+    account_number: str
     external_hash: str
     is_likely_transfer: bool
     transfer_reason: str
@@ -161,6 +162,7 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
                 description_col=lower_map["description"],
                 debit_col=lower_map["debit"],
                 credit_col=lower_map["credit"],
+                account_number_col=lower_map.get("card no.") or lower_map.get("card no") or lower_map.get("card number"),
                 invert_sign=False,
             ),
         )
@@ -175,6 +177,7 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
                 description_col=lower_map["transaction description"],
                 amount_col=lower_map["transaction amount"],
                 type_col=lower_map["transaction type"],
+                account_number_col=lower_map.get("account number") or lower_map.get("account no.") or lower_map.get("account no"),
                 invert_sign=False,
             ),
         )
@@ -195,6 +198,7 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
                 description_col=lower_map["description"],
                 amount_col=lower_map["amount"],
                 type_col=lower_map.get("type"),
+                account_number_col=lower_map.get("account number") or lower_map.get("account"),
                 invert_sign=invert,
             ),
         )
@@ -208,6 +212,7 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
     credit_col = _find_header(headers, ("credit", "inflow", "deposit"))
     amount_col = _find_header(headers, ("amount", "transaction amount", "how much did it cost?", "value", "total"))
     type_col = _find_header(headers, ("transaction type", "type", "dr/cr"))
+    acct_num_col = _find_header(headers, ("account number", "account no", "card no.", "card no", "card number", "account"))
 
     if debit_col and credit_col and not amount_col:
         return (
@@ -217,6 +222,7 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
                 description_col=desc_col,
                 debit_col=debit_col,
                 credit_col=credit_col,
+                account_number_col=acct_num_col,
                 invert_sign=False,
             ),
         )
@@ -230,6 +236,7 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
             description_col=desc_col,
             amount_col=amt_target,
             type_col=type_col,
+            account_number_col=acct_num_col,
             invert_sign=invert,
         ),
     )
@@ -347,12 +354,15 @@ def parse_csv_transactions(
                 is_transfer = True
                 transfer_reason = "Likely deposit or incoming transfer"
 
+        acct_num = (row.get(mapping.account_number_col, "") or "").strip() if mapping.account_number_col else ""
+
         parsed.append(
             ParsedRow(
                 date=iso_date,
                 raw_description=raw_desc,
                 amount=amount,
                 account=effective_account,
+                account_number=acct_num,
                 external_hash=ext_hash,
                 is_likely_transfer=is_transfer,
                 transfer_reason=transfer_reason,

@@ -33,6 +33,7 @@ def _row_to_pending(r) -> PendingTransactionOut:
         date=r["date"],
         amount=round(float(r["amount"]), 2),
         account=r["account"],
+        account_number=r["account_number"] or "",
         proposed_category=r["proposed_category"],
         confidence=round(float(r["confidence"]), 3),
         confidence_level=r["confidence_level"],
@@ -138,11 +139,11 @@ async def upload_statement(
             cur = conn.execute(
                 """
                 INSERT INTO pending_transactions (
-                    batch_id, raw_description, proposed_name, date, amount, account,
+                    batch_id, raw_description, proposed_name, date, amount, account, account_number,
                     proposed_category, confidence, confidence_level, reason,
                     is_duplicate, duplicate_of_id, is_likely_transfer, transfer_reason,
                     is_hsa_eligible, status, external_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)
                 """,
                 (
                     batch_id,
@@ -151,6 +152,7 @@ async def upload_statement(
                     item.date,
                     item.amount,
                     item.account,
+                    item.account_number,
                     pred.category,
                     pred.confidence,
                     pred.confidence_level,
@@ -386,10 +388,10 @@ def _approve_single(
     cur = conn.execute(
         """
         INSERT INTO transactions (
-            timestamp, name, raw_description, date, category, amount, account,
+            timestamp, name, raw_description, date, category, amount, account, account_number,
             source, import_batch_id, external_hash, notes, is_hsa_eligible, exported_at, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, ?, ?, ?, NULL, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, ?, ?, ?, NULL, ?)
         """,
         (
             ts,
@@ -399,6 +401,7 @@ def _approve_single(
             cat,
             round(float(amount), 2),
             pending_row["account"] or "Imported CSV",
+            pending_row["account_number"] or "",
             int(pending_row["batch_id"]),
             pending_row["external_hash"],
             notes.strip(),
@@ -497,10 +500,10 @@ def split_pending(pending_id: int, payload: SplitRequest):
             cur = conn.execute(
                 """
                 INSERT INTO transactions (
-                    timestamp, name, raw_description, date, category, amount, account,
+                    timestamp, name, raw_description, date, category, amount, account, account_number,
                     source, import_batch_id, external_hash, notes, is_hsa_eligible, exported_at, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, NULL, 'Split transaction', ?, NULL, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, NULL, 'Split transaction', ?, NULL, ?)
                 """,
                 (
                     ts,
@@ -510,6 +513,7 @@ def split_pending(pending_id: int, payload: SplitRequest):
                     cat,
                     round(float(part.amount), 2),
                     pending["account"] or "Imported CSV",
+                    pending["account_number"] or "",
                     int(pending["batch_id"]),
                     1 if part.is_hsa_eligible else 0,
                     now,

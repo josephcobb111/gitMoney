@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Check, CheckCheck, ChevronLeft, ChevronRight, HeartPulse, Scissors, Tag, X } from 'lucide-react'
+import { Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, HeartPulse, Scissors, Tag, X } from 'lucide-react'
 import { api } from '../api'
 import type { Category, DateBounds, Transaction } from '../types'
 import { formatCurrency, formatShortDate } from '../utils'
@@ -21,6 +21,7 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
   const [loading, setLoading] = useState(true)
   const [index, setIndex] = useState(0)
   const [resolvedCount, setResolvedCount] = useState(0)
+  const [showAllCats, setShowAllCats] = useState(false)
   const [saving, setSaving] = useState(false)
   const [splittingTx, setSplittingTx] = useState<Transaction | null>(null)
 
@@ -74,10 +75,14 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
       setDraftCategory(current.category)
       setDraftNotes(current.notes || '')
       setDraftHsa(current.is_hsa_eligible)
+      setShowAllCats(false)
     }
   }, [current?.id])
 
   const nonOtherAll = useMemo(() => categories.filter((c) => c.name !== 'Other'), [categories])
+  const topNonOther = useMemo(() => nonOtherAll.filter((c) => c.is_top), [nonOtherAll])
+  const extraNonOther = useMemo(() => nonOtherAll.filter((c) => !c.is_top), [nonOtherAll])
+  const displayedCats = showAllCats ? nonOtherAll : topNonOther
   const catLookup = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories])
   const canSave = Boolean(current && draftCategory && draftCategory !== 'Other')
 
@@ -234,6 +239,11 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
                   {current.account}
                 </span>
+                {current.account_number && (
+                  <span className="tabular-nums rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
+                    {current.account_number}
+                  </span>
+                )}
                 <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200">
                   Currently: Other
                 </span>
@@ -295,7 +305,7 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
               </div>
 
               <div className="flex flex-wrap gap-1.5">
-                {nonOtherAll.map((cat) => {
+                {displayedCats.map((cat) => {
                   const selected = draftCategory === cat.name
                   return (
                     <button
@@ -316,6 +326,26 @@ export function ResolveOtherModal({ categories, bounds, onClose, onDataChanged }
                     </button>
                   )
                 })}
+
+                {extraNonOther.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCats((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-full border border-dashed border-teal-300 bg-teal-50/40 px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
+                  >
+                    {showAllCats ? (
+                      <>
+                        <ChevronUp className="h-3 w-3" />
+                        Hide extra
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown className="h-3 w-3" />
+                        Show all ({extraNonOther.length} more)
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
             </div>
 

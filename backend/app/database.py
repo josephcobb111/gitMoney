@@ -118,6 +118,7 @@ def init_db() -> None:
                 category TEXT NOT NULL,
                 amount REAL NOT NULL,
                 account TEXT NOT NULL DEFAULT 'Manual',
+                account_number TEXT NOT NULL DEFAULT '',
                 source TEXT NOT NULL DEFAULT 'manual',
                 import_batch_id INTEGER REFERENCES import_batches(id) ON DELETE SET NULL,
                 external_hash TEXT,
@@ -135,6 +136,7 @@ def init_db() -> None:
                 date TEXT NOT NULL,
                 amount REAL NOT NULL,
                 account TEXT NOT NULL DEFAULT '',
+                account_number TEXT NOT NULL DEFAULT '',
                 proposed_category TEXT NOT NULL,
                 confidence REAL NOT NULL DEFAULT 0.0,
                 confidence_level TEXT NOT NULL DEFAULT 'low',
@@ -188,6 +190,8 @@ def init_db() -> None:
         # Non-destructive schema migrations for existing local SQLite databases
         _ensure_column(conn, "transactions", "is_hsa_eligible", "INTEGER NOT NULL DEFAULT 0")
         _ensure_column(conn, "pending_transactions", "is_hsa_eligible", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "transactions", "account_number", "TEXT NOT NULL DEFAULT ''")
+        _ensure_column(conn, "pending_transactions", "account_number", "TEXT NOT NULL DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_hsa ON transactions(is_hsa_eligible)")
 
         defaults = {

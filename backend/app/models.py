@@ -40,6 +40,7 @@ class TransactionOut(BaseModel):
     category: str
     amount: float
     account: str
+    account_number: str = ""
     source: str
     notes: str = ""
     is_hsa_eligible: bool = False
@@ -52,6 +53,7 @@ class TransactionCreate(BaseModel):
     category: str = Field(min_length=1, max_length=100)
     amount: float
     account: str = "Manual"
+    account_number: str = ""
     notes: str = ""
     is_hsa_eligible: bool = False
 
@@ -62,6 +64,7 @@ class TransactionUpdate(BaseModel):
     category: Optional[str] = Field(default=None, min_length=1, max_length=100)
     amount: Optional[float] = None
     account: Optional[str] = None
+    account_number: Optional[str] = None
     notes: Optional[str] = None
     is_hsa_eligible: Optional[bool] = None
 
@@ -84,6 +87,7 @@ class ColumnMapping(BaseModel):
     debit_col: Optional[str] = None
     credit_col: Optional[str] = None
     type_col: Optional[str] = None
+    account_number_col: Optional[str] = None
     invert_sign: bool = False
 
 
@@ -103,6 +107,7 @@ class PendingTransactionOut(BaseModel):
     date: str
     amount: float
     account: str
+    account_number: str = ""
     proposed_category: str
     confidence: float
     confidence_level: Literal["high", "medium", "low"]

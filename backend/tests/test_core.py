@@ -94,6 +94,7 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
     items = {it["raw_description"]: it for it in up_data["items"]}
     assert items["CORNER MARKET #442"]["proposed_category"] == "Food"
     assert items["CORNER MARKET #442"]["amount"] == 55.40
+    assert items["CORNER MARKET #442"]["account_number"] == "1234"
     assert items["CAPITAL ONE AUTOPAY PYMT"]["is_likely_transfer"] is True
     assert items["CAPITAL ONE AUTOPAY PYMT"]["amount"] == -450.00
     assert items["CORNER MARKET"]["is_duplicate"] is True
@@ -182,6 +183,7 @@ def test_capital_one_bank_relay_and_generic_parsers(client: TestClient):
     assert up_bank.json()["institution"] == "capital_one_bank"
     bank_items = {it["raw_description"]: it for it in up_bank.json()["items"]}
     assert bank_items["CITY ELECTRIC AUTOPAY"]["amount"] == 148.00
+    assert bank_items["CITY ELECTRIC AUTOPAY"]["account_number"] == "9999"
     assert bank_items["DIRECT DEPOSIT PAYROLL"]["amount"] == -3000.00
     assert bank_items["DIRECT DEPOSIT PAYROLL"]["is_likely_transfer"] is True
 
@@ -200,6 +202,7 @@ def test_capital_one_bank_relay_and_generic_parsers(client: TestClient):
     assert up_relay.status_code == 200
     relay_items = {it["raw_description"]: it for it in up_relay.json()["items"]}
     assert relay_items["OFFICE SUPPLIES CO"]["amount"] == 75.25
+    assert relay_items["OFFICE SUPPLIES CO"]["account_number"] == "Operating"
     assert relay_items["OFFICE SUPPLIES CO"]["proposed_category"] == "SideBusiness"
     assert relay_items["OFFICE SUPPLIES CO"]["confidence"] >= 0.90
     assert relay_items["CLIENT ACH DEPOSIT"]["amount"] == -2500.00
