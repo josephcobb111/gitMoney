@@ -125,6 +125,9 @@ export function ReviewCardModal({
         e.preventDefault()
         const curDraft = getDraft(current)
         setDraft(current, { is_hsa_eligible: !curDraft.is_hsa_eligible })
+      } else if (e.key === 'o' || e.key === 'O') {
+        e.preventDefault()
+        setDraft(current, { category: 'Other' })
       }
     }
 
@@ -456,6 +459,7 @@ export function ReviewCardModal({
                       <span>
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">Enter</kbd> Skip ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">A</kbd> Approve ·{' '}
+                        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">O</kbd> Other ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">H</kbd> HSA ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">←/→</kbd> Browse
                       </span>
@@ -463,6 +467,7 @@ export function ReviewCardModal({
                       <span>
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">Enter</kbd> Approve ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">S</kbd> Skip ·{' '}
+                        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">O</kbd> Other ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">H</kbd> HSA ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">←/→</kbd> Browse
                       </span>
