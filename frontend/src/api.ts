@@ -5,6 +5,7 @@ import type {
   ColumnMapping,
   CsvPreview,
   DateBounds,
+  DuplicateScanResponse,
   FilterToggle,
   ImportBatch,
   MonthlySpendingResponse,
@@ -139,6 +140,9 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ parts }),
     }),
+
+  scanDuplicates: (params?: { max_days?: number; start_date?: string; end_date?: string }) =>
+    request<DuplicateScanResponse>(`/api/transactions/duplicates${qs(params || {})}`),
 
   // Imports & Review Queue
   previewCsv: async (file: File) => {

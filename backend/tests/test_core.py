@@ -281,6 +281,19 @@ def test_ledger_crud_and_split(client: TestClient):
     # Delete one split piece
     assert client.delete(f"/api/transactions/{new_ids[0]}").status_code == 200
 
+    # Database duplicate scanner catches same-day concatenated bank duplicate
+    client.post(
+        "/api/transactions",
+        json={"name": "City of Metro Water", "date": "2026-05-10", "category": "Housing", "amount": 87.26, "account": "Manual"},
+    )
+    client.post(
+        "/api/transactions",
+        json={"name": "CITYOFMETROUTIL WEBPAYMENT", "date": "2026-05-10", "category": "Housing", "amount": 87.26, "account": "Capital One"},
+    )
+    scan = client.get("/api/transactions/duplicates").json()
+    assert scan["total_groups"] >= 1
+    assert any(g["amount"] == 87.26 and g["confidence"] == "high" for g in scan["groups"])
+
 
 def test_rules_categories_and_settings_crud(client: TestClient):
     _seed_synthetic_history(client)

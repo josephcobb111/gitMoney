@@ -6,6 +6,7 @@ import {
   Download,
   HeartPulse,
   Pencil,
+  ScanSearch,
   Scissors,
   Search,
   Tag,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { CategoryPicker } from '../components/CategoryPicker'
+import { DuplicateScannerModal } from '../components/DuplicateScannerModal'
 import { SplitModal } from '../components/SplitModal'
 import type { Category, Transaction, TransactionsResponse } from '../types'
 import { formatCurrency, formatShortDate } from '../utils'
@@ -72,6 +74,7 @@ export function LedgerPage({
     is_hsa_eligible: boolean
   } | null>(null)
   const [splittingTx, setSplittingTx] = useState<Transaction | null>(null)
+  const [showDuplicateScanner, setShowDuplicateScanner] = useState(false)
 
   useEffect(() => {
     if (initialFilter) {
@@ -181,6 +184,14 @@ export function LedgerPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowDuplicateScanner(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+          >
+            <ScanSearch className="h-3.5 w-3.5 text-rose-600" />
+            Scan Duplicates
+          </button>
           {otherCount > 0 && (
             <button
               type="button"
@@ -551,6 +562,16 @@ export function LedgerPage({
           </div>
         )}
       </div>
+
+      {showDuplicateScanner && (
+        <DuplicateScannerModal
+          onClose={() => setShowDuplicateScanner(false)}
+          onDataChanged={() => {
+            void loadLedger()
+            onDataChanged()
+          }}
+        />
+      )}
 
       {splittingTx && (
         <SplitModal

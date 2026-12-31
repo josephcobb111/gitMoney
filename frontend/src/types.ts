@@ -32,6 +32,23 @@ export interface TransactionsResponse {
   accounts: string[]
 }
 
+export interface DuplicateGroup {
+  group_id: string
+  confidence: 'high' | 'medium'
+  reason: string
+  amount: number
+  latest_date: string
+  date_span: string
+  transactions: Transaction[]
+}
+
+export interface DuplicateScanResponse {
+  total_scanned: number
+  total_groups: number
+  high_confidence_groups: number
+  groups: DuplicateGroup[]
+}
+
 export interface ColumnMapping {
   date_col: string
   description_col: string

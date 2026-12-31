@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from datetime import datetime
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -9,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.categorizer import categorizer
 from app.database import db_session, ensure_category_exists, format_sheets_timestamp, utc_now_iso
 from app.models import SplitRequest, TransactionCreate, TransactionOut, TransactionUpdate
+from app.parsers import _names_look_related
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -118,6 +121,138 @@ def list_transactions(
         "total_count": int(summary["cnt"]),
         "total_amount": round(float(summary["total"]), 2),
         "accounts": [r["account"] for r in accounts_rows],
+    }
+
+
+@router.get("/duplicates")
+def scan_database_duplicates(
+    max_days: int = Query(default=2, ge=0, le=7),
+    start_date: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+    end_date: Optional[str] = Query(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$"),
+):
+    """Scan the transactions database for potential duplicate entries."""
+    where = ["1=1"]
+    params: list[str] = []
+    if start_date:
+        where.append("date >= ?")
+        params.append(start_date)
+    if end_date:
+        where.append("date <= ?")
+        params.append(end_date)
+
+    with db_session() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM transactions WHERE {' AND '.join(where)} ORDER BY date DESC, id DESC",
+            params,
+        ).fetchall()
+
+    txs = [_row_to_tx(r) for r in rows]
+    by_amount: dict[int, list[tuple[TransactionOut, datetime]]] = defaultdict(list)
+    for tx in txs:
+        if tx.amount == 0:
+            continue
+        try:
+            dt = datetime.strptime(tx.date, "%Y-%m-%d")
+        except ValueError:
+            continue
+        cents = int(round(tx.amount * 100))
+        by_amount[cents].append((tx, dt))
+
+    groups: list[dict] = []
+    high_count = 0
+
+    for cents, bucket in by_amount.items():
+        if len(bucket) < 2:
+            continue
+        bucket.sort(key=lambda pair: (pair[1], pair[0].id))
+        n = len(bucket)
+        parent = list(range(n))
+        pair_reasons: dict[tuple[int, int], tuple[str, str]] = {}
+
+        def find(i: int) -> int:
+            while parent[i] != i:
+                parent[i] = parent[parent[i]]
+                i = parent[i]
+            return i
+
+        def union(a: int, b: int) -> None:
+            ra, rb = find(a), find(b)
+            if ra != rb:
+                parent[rb] = ra
+
+        for i in range(n):
+            tx_i, dt_i = bucket[i]
+            for j in range(i + 1, n):
+                tx_j, dt_j = bucket[j]
+                day_diff = abs((dt_j - dt_i).days)
+                if day_diff > max_days:
+                    break
+
+                names_match = (
+                    _names_look_related(tx_i.name, tx_j.name)
+                    or (tx_i.raw_description is not None and _names_look_related(tx_i.raw_description, tx_j.name))
+                    or (tx_j.raw_description is not None and _names_look_related(tx_i.name, tx_j.raw_description))
+                )
+                cross_source = tx_i.source != tx_j.source
+
+                if names_match and day_diff == 0:
+                    union(i, j)
+                    pair_reasons[(i, j)] = ("high", "Same date, amount, and matching merchant")
+                elif names_match and day_diff <= max_days:
+                    union(i, j)
+                    pair_reasons[(i, j)] = ("high", f"Matching merchant & amount within {day_diff} day(s)")
+                elif day_diff == 0 and cross_source:
+                    union(i, j)
+                    pair_reasons[(i, j)] = ("high", "Same date & amount across different import sources")
+                elif day_diff == 0:
+                    union(i, j)
+                    pair_reasons[(i, j)] = ("medium", "Exact same date and amount")
+
+        comp_members: dict[int, list[int]] = defaultdict(list)
+        for idx in range(n):
+            comp_members[find(idx)].append(idx)
+
+        for root, indices in comp_members.items():
+            if len(indices) < 2:
+                continue
+            member_set = set(indices)
+            best_conf = "medium"
+            best_reason = "Exact same date and amount"
+            for (a, b), (conf, reason) in pair_reasons.items():
+                if a in member_set and b in member_set:
+                    if conf == "high":
+                        best_conf = "high"
+                        best_reason = reason
+                        break
+                    best_reason = reason
+
+            member_txs = [bucket[k][0] for k in indices]
+            member_txs.sort(key=lambda t: (t.date, t.id), reverse=True)
+            dates = sorted({t.date for t in member_txs})
+            latest_date = dates[-1]
+            date_span = dates[0] if len(dates) == 1 else f"{dates[0]} to {dates[-1]}"
+
+            if best_conf == "high":
+                high_count += 1
+
+            groups.append(
+                {
+                    "group_id": f"{latest_date}_{cents}_{root}",
+                    "confidence": best_conf,
+                    "reason": best_reason,
+                    "amount": round(cents / 100.0, 2),
+                    "latest_date": latest_date,
+                    "date_span": date_span,
+                    "transactions": member_txs,
+                }
+            )
+
+    groups.sort(key=lambda g: (g["latest_date"], g["confidence"] == "high", abs(g["amount"])), reverse=True)
+    return {
+        "total_scanned": len(txs),
+        "total_groups": len(groups),
+        "high_confidence_groups": high_count,
+        "groups": groups,
     }
 
 
