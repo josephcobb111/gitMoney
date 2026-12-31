@@ -99,6 +99,14 @@ def import_history(
         if "monthly_income" in config:
             set_setting(conn, "monthly_income", f"{float(config['monthly_income']):.2f}")
 
+        if "account_default_categories" in config and isinstance(config["account_default_categories"], dict):
+            acct_map = {
+                str(k).strip().lower(): ensure_category_exists(conn, str(v))
+                for k, v in config["account_default_categories"].items()
+                if str(k).strip() and str(v).strip()
+            }
+            set_setting(conn, "account_default_categories", json.dumps(acct_map))
+
         for idx, toggle in enumerate(config.get("quick_toggles", []), start=1):
             cat_name = ensure_category_exists(conn, toggle["category_name"])
             conn.execute(

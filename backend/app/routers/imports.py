@@ -124,6 +124,7 @@ async def upload_statement(
                 item.raw_description,
                 item.amount,
                 is_likely_transfer=item.is_likely_transfer,
+                account=item.account,
             )
             ensure_category_exists(conn, pred.category)
 
@@ -577,6 +578,7 @@ def rescore_pending():
                 r["raw_description"],
                 float(r["amount"]),
                 is_likely_transfer=effective_transfer,
+                account=r["account"] or "",
             )
             ensure_category_exists(conn, pred.category)
             conn.execute(

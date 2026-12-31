@@ -6,7 +6,7 @@ import json
 
 from fastapi import APIRouter, HTTPException
 
-from app.categorizer import get_defer_to_other_merchants
+from app.categorizer import get_account_default_categories, get_defer_to_other_merchants
 from app.database import db_session, ensure_category_exists, utc_now_iso
 from app.models import (
     AppSettingsOut,
@@ -43,6 +43,7 @@ def get_app_settings():
             unexported_count=unexported,
             total_transactions=total_tx,
             defer_to_other_merchants=get_defer_to_other_merchants(conn),
+            account_default_categories=get_account_default_categories(conn),
         )
 
 
@@ -58,6 +59,13 @@ def update_app_settings(payload: AppSettingsUpdate):
         if payload.defer_to_other_merchants is not None:
             cleaned = [m.strip().lower() for m in payload.defer_to_other_merchants if m and m.strip()]
             set_setting(conn, "defer_to_other_merchants", json.dumps(cleaned))
+        if payload.account_default_categories is not None:
+            cleaned_map: dict[str, str] = {}
+            for k, v in payload.account_default_categories.items():
+                ck, cv = k.strip().lower(), v.strip()
+                if ck and cv:
+                    cleaned_map[ck] = ensure_category_exists(conn, cv)
+            set_setting(conn, "account_default_categories", json.dumps(cleaned_map))
     return get_app_settings()
 
 

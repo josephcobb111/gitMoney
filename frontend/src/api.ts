@@ -273,7 +273,10 @@ export const api = {
 
   updateSettings: (
     payload: Partial<
-      Pick<AppSettings, 'recent_window_months' | 'top_categories_limit' | 'monthly_income' | 'defer_to_other_merchants'>
+      Pick<
+        AppSettings,
+        'recent_window_months' | 'top_categories_limit' | 'monthly_income' | 'defer_to_other_merchants' | 'account_default_categories'
+      >
     >,
   ) =>
     request<AppSettings>('/api/settings', {

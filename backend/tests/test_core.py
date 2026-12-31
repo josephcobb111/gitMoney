@@ -185,7 +185,8 @@ def test_capital_one_bank_relay_and_generic_parsers(client: TestClient):
     assert bank_items["DIRECT DEPOSIT PAYROLL"]["amount"] == -3000.00
     assert bank_items["DIRECT DEPOSIT PAYROLL"]["is_likely_transfer"] is True
 
-    # Relay Business Checking
+    # Relay Business Checking with account-level default category configured
+    client.patch("/api/settings", json={"account_default_categories": {"relay": "SideBusiness"}})
     relay_csv = (
         "Date,Description,Amount,Type,Reference,Account,Status\n"
         "2026-02-10,OFFICE SUPPLIES CO,-75.25,Debit,REF1,Operating,Settled\n"
@@ -199,6 +200,8 @@ def test_capital_one_bank_relay_and_generic_parsers(client: TestClient):
     assert up_relay.status_code == 200
     relay_items = {it["raw_description"]: it for it in up_relay.json()["items"]}
     assert relay_items["OFFICE SUPPLIES CO"]["amount"] == 75.25
+    assert relay_items["OFFICE SUPPLIES CO"]["proposed_category"] == "SideBusiness"
+    assert relay_items["OFFICE SUPPLIES CO"]["confidence"] >= 0.90
     assert relay_items["CLIENT ACH DEPOSIT"]["amount"] == -2500.00
     assert relay_items["CLIENT ACH DEPOSIT"]["is_likely_transfer"] is True
 

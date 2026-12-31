@@ -206,6 +206,7 @@ class AppSettingsOut(BaseModel):
     unexported_count: int
     total_transactions: int
     defer_to_other_merchants: list[str] = Field(default_factory=list)
+    account_default_categories: dict[str, str] = Field(default_factory=dict)
 
 
 class AppSettingsUpdate(BaseModel):
@@ -213,3 +214,4 @@ class AppSettingsUpdate(BaseModel):
     top_categories_limit: Optional[int] = Field(default=None, ge=3, le=50)
     monthly_income: Optional[float] = Field(default=None, ge=0)
     defer_to_other_merchants: Optional[list[str]] = None
+    account_default_categories: Optional[dict[str, str]] = None

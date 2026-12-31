@@ -106,8 +106,9 @@ Preserve these invariants when modifying backend or frontend code:
 8. **Recommended Skip Safety & Multi-CSV Import:**
    - Rows flagged with `is_duplicate` or `is_likely_transfer` recommend **Skip** as the primary action (and default `Enter` key action) so fast review never accidentally logs credit card payments, transfers, or duplicates.
    - `ReviewQueuePage` supports multi-file CSV drag-and-drop/selection and opens `ReviewCardModal` automatically right after import.
-9. **First-Pass `"Other"` Deferral & Resolve Other Workflow:**
-   - Merchants listed in `app_settings['defer_to_other_merchants']` (default `["amazon", "amzn", "instacart", "venmo"]`, configurable in Settings) default to `"Other"` on first-pass import (unless overridden by an explicit manual rule) and are excluded from auto-learned rule locking.
+9. **Account Defaults & First-Pass `"Other"` Deferral:**
+   - `app_settings['account_default_categories']` (JSON map of lowercase account substring → default category, editable in Settings; defaults to `{}` in public repo) runs right after explicit manual rules so dedicated accounts (e.g., a business checking account) propose their default category with high confidence (`0.93`).
+   - Merchants listed in `app_settings['defer_to_other_merchants']` (default `["amazon", "amzn", "instacart", "venmo"]`, configurable in Settings) default to `"Other"` on first-pass import (unless overridden by an explicit manual rule or account default) and are excluded from auto-learned rule locking.
    - `ResolveOtherModal` provides a dedicated card-based second pass (with timeframe filter, inline rename, split, HSA toggle, and full category expansion) to eliminate `"Other"` transactions.
 10. **HSA Reimbursement Tracking & Prediction:**
     - `transactions.is_hsa_eligible` and `pending_transactions.is_hsa_eligible` (auto-migrated non-destructively in `init_db`) track HSA-eligible expenses across Card Review, List Review, Manual Entry, Split, and Ledger, with an `HSA Eligible Only` filter and `/api/export/hsa-csv` export (leaving the 5-column Google Sheets export unchanged).

@@ -119,6 +119,7 @@ export interface AppSettings {
   unexported_count: number
   total_transactions: number
   defer_to_other_merchants: string[]
+  account_default_categories: Record<string, string>
 }
 
 export interface DateBounds {

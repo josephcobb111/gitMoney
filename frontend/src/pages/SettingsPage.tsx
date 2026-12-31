@@ -17,6 +17,9 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
   const [topLimit, setTopLimit] = useState('12')
   const [recentMonths, setRecentMonths] = useState('18')
   const [deferMerchants, setDeferMerchants] = useState('amazon, amzn, instacart, venmo')
+  const [accountDefaults, setAccountDefaults] = useState<Record<string, string>>({})
+  const [newAcctKey, setNewAcctKey] = useState('')
+  const [newAcctCat, setNewAcctCat] = useState(categories[0]?.name || '')
   const [savedNotice, setSavedNotice] = useState('')
 
   // Export options
@@ -44,6 +47,7 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
     setTopLimit(String(s.top_categories_limit))
     setRecentMonths(String(s.recent_window_months))
     setDeferMerchants((s.defer_to_other_merchants || []).join(', '))
+    setAccountDefaults(s.account_default_categories || {})
   }
 
   useEffect(() => {
@@ -70,6 +74,25 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
     await loadSettings()
     onDataChanged()
     flash('General settings saved.')
+  }
+
+  const handleAddAccountDefault = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const key = newAcctKey.trim().toLowerCase()
+    if (!key || !newAcctCat) return
+    const next = { ...accountDefaults, [key]: newAcctCat }
+    await api.updateSettings({ account_default_categories: next })
+    setNewAcctKey('')
+    await loadSettings()
+    flash(`Transactions from "${key}" will default to "${newAcctCat}".`)
+  }
+
+  const handleRemoveAccountDefault = async (key: string) => {
+    const next = { ...accountDefaults }
+    delete next[key]
+    await api.updateSettings({ account_default_categories: next })
+    await loadSettings()
+    flash(`Removed default category for "${key}".`)
   }
 
   const handleAddToggle = async (e: React.FormEvent) => {
@@ -374,6 +397,65 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
               Save Preferences
             </button>
           </form>
+
+          {/* Account Default Categories */}
+          <div className="mt-6 border-t border-slate-100 pt-5">
+            <h3 className="text-sm font-semibold text-slate-900">Account Default Categories</h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Automatically assign a default category when importing from a specific account (e.g., a dedicated business bank account).
+            </p>
+
+            <div className="mt-3 space-y-2">
+              {Object.entries(accountDefaults).length > 0 ? (
+                Object.entries(accountDefaults).map(([acctKey, catName]) => (
+                  <div
+                    key={acctKey}
+                    className="flex items-center justify-between rounded-xl border border-slate-100 bg-slate-50/70 px-3.5 py-2"
+                  >
+                    <div className="text-xs">
+                      <span className="font-semibold text-slate-800">{acctKey}</span>
+                      <span className="mx-1.5 text-slate-400">&rarr;</span>
+                      <span className="rounded-full bg-teal-50 px-2 py-0.5 font-medium text-teal-800">{catName}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveAccountDefault(acctKey)}
+                      className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className="rounded-xl border border-dashed border-slate-200 py-3 text-center text-xs text-slate-400">
+                  No account defaults configured.
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={handleAddAccountDefault} className="mt-3 grid grid-cols-12 gap-2">
+              <div className="col-span-5">
+                <input
+                  type="text"
+                  value={newAcctKey}
+                  onChange={(e) => setNewAcctKey(e.target.value)}
+                  placeholder="Account name (e.g. relay)"
+                  className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div className="col-span-5">
+                <CategoryPicker categories={categories} value={newAcctCat} onChange={setNewAcctCat} compact />
+              </div>
+              <div className="col-span-2">
+                <button
+                  type="submit"
+                  className="inline-flex w-full items-center justify-center rounded-lg bg-slate-900 px-2 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                >
+                  Add
+                </button>
+              </div>
+            </form>
+          </div>
         </section>
       </div>
 

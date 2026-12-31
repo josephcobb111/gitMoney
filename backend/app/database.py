@@ -196,6 +196,7 @@ def init_db() -> None:
             "monthly_income": "0",
             "last_sheets_export_at": "",
             "defer_to_other_merchants": '["amazon", "amzn", "instacart", "venmo"]',
+            "account_default_categories": "{}",
         }
         for key, value in defaults.items():
             conn.execute(

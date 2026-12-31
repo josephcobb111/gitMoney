@@ -115,6 +115,30 @@ def get_defer_to_other_merchants(conn: sqlite3.Connection) -> list[str]:
     return list(DEFAULT_DEFER_TO_OTHER)
 
 
+def get_account_default_categories(conn: sqlite3.Connection) -> dict[str, str]:
+    """Return mapping of lowercase account substrings to their default category."""
+    row = conn.execute("SELECT value FROM app_settings WHERE key = 'account_default_categories'").fetchone()
+    if not row or not row["value"]:
+        return {}
+    try:
+        parsed = json.loads(row["value"])
+        if isinstance(parsed, dict):
+            return {str(k).strip().lower(): str(v).strip() for k, v in parsed.items() if str(k).strip() and str(v).strip()}
+    except (ValueError, TypeError):
+        pass
+    return {}
+
+
+def _match_account_default(account: str, defaults: dict[str, str]) -> Optional[tuple[str, str]]:
+    acct_low = (account or "").strip().lower()
+    if not acct_low or not defaults:
+        return None
+    for key, cat in defaults.items():
+        if key in acct_low:
+            return key, cat
+    return None
+
+
 def _matches_deferred_merchant(raw_description: str, clean_name: str, deferred: list[str]) -> bool:
     haystacks = [raw_description.lower(), normalize_merchant(raw_description), clean_name.lower()]
     for token in deferred:
@@ -386,8 +410,9 @@ class OfflineCategorizer:
         raw_description: str,
         amount: float = 0.0,
         is_likely_transfer: bool = False,
+        account: str = "",
     ) -> Prediction:
-        pred = self._predict_category(conn, raw_description, amount)
+        pred = self._predict_category(conn, raw_description, amount, account=account)
         pred.is_hsa_eligible = self.predict_hsa_eligible(
             raw_description,
             pred.suggested_name,
@@ -401,6 +426,7 @@ class OfflineCategorizer:
         conn: sqlite3.Connection,
         raw_description: str,
         amount: float = 0.0,
+        account: str = "",
     ) -> Prediction:
         self._ensure_trained(conn)
         default_name = clean_display_name(raw_description)
@@ -418,7 +444,20 @@ class OfflineCategorizer:
                 suggested_name=suggested_name,
             )
 
-        # 2. Merchants configured to default to 'Other' on first pass (e.g., Amazon, Instacart)
+        # 2. Account-level default category (e.g., dedicated business checking account)
+        acct_defaults = get_account_default_categories(conn)
+        acct_match = _match_account_default(account, acct_defaults)
+        if acct_match is not None:
+            _, default_cat = acct_match
+            return Prediction(
+                category=default_cat,
+                confidence=0.93,
+                confidence_level="high",
+                reason=f"Account default ({account.strip()})",
+                suggested_name=default_name,
+            )
+
+        # 3. Merchants configured to default to 'Other' on first pass (e.g., Amazon, Instacart, Venmo)
         deferred = get_defer_to_other_merchants(conn)
         if _matches_deferred_merchant(raw_description, default_name, deferred):
             return Prediction(
