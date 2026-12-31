@@ -351,3 +351,21 @@ def test_backwards_compatible_sheets_csv_export(client: TestClient):
     marked = client.post("/api/export/mark-all-exported")
     assert marked.status_code == 200
     assert marked.json()["marked_count"] == 1
+
+
+def test_simplified_display_names_and_transfer_detection():
+    from app.categorizer import clean_display_name
+    from app.parsers import detect_transfer
+
+    assert clean_display_name("Withdrawal from Metro Gas QGC") == "Metro Gas QGC"
+    assert clean_display_name("Debit Card Purchase - CORNER MARKET #442") == "Corner Market"
+    assert clean_display_name("AMZN MKTP US*AB12CD") == "Amazon"
+    assert clean_display_name("Zelle payment to Alex Smith") == "Zelle - Alex Smith"
+    assert clean_display_name("ACH Withdrawal - CITY ELECTRIC") == "City Electric"
+
+    is_t1, _ = detect_transfer("Withdrawal from CHASE CREDIT CRD EPAY", 400.0)
+    assert is_t1 is True
+    is_t2, _ = detect_transfer("CAPITAL ONE MOBILE PMT", 250.0)
+    assert is_t2 is True
+    is_t3, _ = detect_transfer("Withdrawal from Metro Gas QGC", 42.10)
+    assert is_t3 is False

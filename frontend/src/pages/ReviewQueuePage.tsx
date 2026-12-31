@@ -8,9 +8,11 @@ import {
   ChevronUp,
   FileSpreadsheet,
   Layers,
+  Plus,
   RefreshCw,
   RotateCcw,
   Scissors,
+  SkipForward,
   Trash2,
   Upload,
   X,
@@ -30,6 +32,15 @@ interface ReviewQueuePageProps {
 
 type QueueTab = 'pending' | 'needs_attention' | 'high' | 'flagged' | 'skipped'
 
+interface QueuedCsvFile {
+  id: string
+  file: File
+  preview: CsvPreview
+  accountLabel: string
+  mapping: ColumnMapping
+  showMapper: boolean
+}
+
 export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePageProps) {
   const [queueData, setQueueData] = useState<PendingResponse | null>(null)
   const [batches, setBatches] = useState<ImportBatch[]>([])
@@ -38,14 +49,10 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
   const [loading, setLoading] = useState(true)
   const [showUpload, setShowUpload] = useState(true)
 
-  // CSV upload / preview state
+  // Multi-CSV upload / preview state
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [dragActive, setDragActive] = useState(false)
-  const [selectedFile, setSelectedFile] = useState<File | null>(null)
-  const [preview, setPreview] = useState<CsvPreview | null>(null)
-  const [accountLabel, setAccountLabel] = useState('')
-  const [mapping, setMapping] = useState<ColumnMapping | null>(null)
-  const [showMapper, setShowMapper] = useState(false)
+  const [queuedFiles, setQueuedFiles] = useState<QueuedCsvFile[]>([])
   const [uploading, setUploading] = useState(false)
   const [uploadBanner, setUploadBanner] = useState('')
   const [error, setError] = useState('')
@@ -59,68 +66,117 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
   const [cardModalOpen, setCardModalOpen] = useState(false)
   const [cardStartIndex, setCardStartIndex] = useState(0)
 
-  const loadQueue = async () => {
+  const loadQueue = async (overrideBatchId?: number | null, overrideTab?: QueueTab) => {
+    const effectiveBatch = overrideBatchId === null ? undefined : (overrideBatchId ?? selectedBatchId)
+    const effectiveTab = overrideTab ?? tab
     setLoading(true)
     try {
-      const statusParam = tab === 'skipped' ? 'skipped' : 'pending'
+      const statusParam = effectiveTab === 'skipped' ? 'skipped' : 'pending'
       const [pendingRes, batchesRes] = await Promise.all([
         api.getPending({
-          batch_id: selectedBatchId,
+          batch_id: effectiveBatch,
           status: statusParam,
-          confidence_level: tab === 'high' ? 'high' : undefined,
-          flagged_only: tab === 'flagged',
+          confidence_level: effectiveTab === 'high' ? 'high' : undefined,
+          flagged_only: effectiveTab === 'flagged',
         }),
         api.getBatches(),
       ])
       setQueueData(pendingRes)
       setBatches(batchesRes)
-      if (pendingRes.counts.pending > 0 && !selectedFile) {
+      if (pendingRes.counts.pending > 0 && queuedFiles.length === 0) {
         setShowUpload(false)
       }
+      return pendingRes
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load review queue')
+      return null
     } finally {
       setLoading(false)
     }
   }
 
   useEffect(() => {
-    loadQueue()
+    void loadQueue()
   }, [tab, selectedBatchId])
 
-  const handleFilePicked = async (file: File) => {
+  const handleFilesPicked = async (filesList: File[]) => {
+    if (filesList.length === 0) return
     setError('')
     setUploadBanner('')
-    setSelectedFile(file)
-    try {
-      const prev = await api.previewCsv(file)
-      setPreview(prev)
-      setMapping(prev.suggested_mapping)
-      setAccountLabel(institutionLabel(prev.detected_institution).split(' (')[0])
-      setShowMapper(prev.detected_institution === 'generic')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not parse CSV file')
-      setSelectedFile(null)
-      setPreview(null)
+
+    const csvFiles = filesList.filter((f) => f.name.toLowerCase().endsWith('.csv') || f.type.includes('csv') || f.type === 'text/plain')
+    if (csvFiles.length === 0) {
+      setError('Please select one or more .csv bank statement files.')
+      return
+    }
+
+    const added: QueuedCsvFile[] = []
+    const errors: string[] = []
+
+    for (const file of csvFiles) {
+      try {
+        const prev = await api.previewCsv(file)
+        added.push({
+          id: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 7)}`,
+          file,
+          preview: prev,
+          accountLabel: institutionLabel(prev.detected_institution).split(' (')[0],
+          mapping: prev.suggested_mapping,
+          showMapper: prev.detected_institution === 'generic',
+        })
+      } catch (err) {
+        errors.push(`${file.name}: ${err instanceof Error ? err.message : 'Could not parse CSV'}`)
+      }
+    }
+
+    if (added.length > 0) {
+      setQueuedFiles((prev) => [...prev, ...added])
+    }
+    if (errors.length > 0) {
+      setError(errors.join(' | '))
     }
   }
 
+  const updateQueuedFile = (id: string, patch: Partial<QueuedCsvFile>) => {
+    setQueuedFiles((prev) => prev.map((q) => (q.id === id ? { ...q, ...patch } : q)))
+  }
+
+  const removeQueuedFile = (id: string) => {
+    setQueuedFiles((prev) => prev.filter((q) => q.id !== id))
+  }
+
   const handleImport = async () => {
-    if (!selectedFile) return
+    if (queuedFiles.length === 0) return
     setUploading(true)
     setError('')
     try {
-      const res = await api.uploadCsv(selectedFile, accountLabel, mapping || undefined)
-      setUploadBanner(
-        `Imported ${res.total_imported} rows from ${res.filename} (${res.high_confidence_ready} high-confidence ready, ${res.duplicate_flagged} potential duplicates, ${res.transfer_flagged} likely transfers).`,
-      )
-      setSelectedFile(null)
-      setPreview(null)
-      setSelectedBatchId(res.batch_id)
+      let totalImported = 0
+      const uploadedNames: string[] = []
+      const batchIds: number[] = []
+
+      for (const q of queuedFiles) {
+        const res = await api.uploadCsv(q.file, q.accountLabel, q.mapping)
+        totalImported += res.total_imported
+        uploadedNames.push(res.filename)
+        batchIds.push(res.batch_id)
+      }
+
+      setUploadBanner(`Imported ${totalImported} rows from ${uploadedNames.join(', ')}.`)
+      setQueuedFiles([])
+
+      const nextBatchId = batchIds.length === 1 ? batchIds[0] : undefined
+      setSelectedBatchId(nextBatchId)
       setTab('pending')
       setShowUpload(false)
-      await loadQueue()
+
+      const refreshed = await loadQueue(nextBatchId ?? null, 'pending')
       onDataChanged()
+
+      // Launch directly into Card Review right after importing
+      if (refreshed && refreshed.items.some((it) => it.status === 'pending')) {
+        setCardStartIndex(0)
+        setCardModalOpen(true)
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Import failed')
     } finally {
@@ -226,7 +282,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
         setSelectedBatchId(undefined)
       }
       setUploadBanner(`Cancelled import "${batch.filename}" (${res.removed_count} unapproved row(s) discarded).`)
-      await loadQueue()
+      await loadQueue(selectedBatchId === batch.id ? null : undefined)
       onDataChanged()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to cancel import')
@@ -244,15 +300,15 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
     return true
   })
 
+  const totalQueuedRows = queuedFiles.reduce((sum, q) => sum + q.preview.total_rows, 0)
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Import &amp; Review Queue</h1>
-          <p className="mt-0.5 text-sm text-slate-500">
-            Upload Capital One, Relay, or any bank CSV — review offline category proposals, rename, split, and approve.
-          </p>
+          <p className="mt-0.5 text-sm text-slate-500">Upload bank CSV(s) to add transactions.</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -262,7 +318,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
           >
             <Upload className="h-3.5 w-3.5 text-teal-700" />
-            {showUpload ? 'Hide Uploader' : 'Upload Statement CSV'}
+            {showUpload ? 'Hide Uploader' : 'Upload Statement CSV(s)'}
           </button>
 
           {visibleItems.some((it) => it.status === 'pending') && (
@@ -295,7 +351,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
 
       {error && (
         <div className="flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
-          <span>{error}</span>
+          <span className="break-all">{error}</span>
           <button type="button" onClick={() => setError('')}>
             <X className="h-3.5 w-3.5" />
           </button>
@@ -303,18 +359,31 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
       )}
 
       {uploadBanner && (
-        <div className="flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
-          <span>{uploadBanner}</span>
-          <button type="button" onClick={() => setUploadBanner('')}>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+          <span className="break-all">{uploadBanner}</span>
+          <button type="button" onClick={() => setUploadBanner('')} className="shrink-0">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
       )}
 
-      {/* Statement CSV Upload Card */}
+      {/* Statement CSV Upload Card (supports single or multiple CSVs) */}
       {showUpload && (
         <div className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs">
-          {!preview ? (
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const files = Array.from(e.target.files || [])
+              if (files.length > 0) void handleFilesPicked(files)
+              e.target.value = ''
+            }}
+          />
+
+          {queuedFiles.length === 0 ? (
             <div
               onDragOver={(e) => {
                 e.preventDefault()
@@ -324,8 +393,8 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
               onDrop={(e) => {
                 e.preventDefault()
                 setDragActive(false)
-                const file = e.dataTransfer.files?.[0]
-                if (file) handleFilePicked(file)
+                const files = Array.from(e.dataTransfer.files || [])
+                if (files.length > 0) void handleFilesPicked(files)
               }}
               onClick={() => fileInputRef.current?.click()}
               className={`flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed px-6 py-10 text-center transition ${
@@ -338,49 +407,54 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                 <FileSpreadsheet className="h-6 w-6" />
               </div>
               <p className="mt-3 text-sm font-semibold text-slate-800">
-                Drop a bank statement CSV here, or click to browse
+                Drop one or more bank CSV files here, or click to browse
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Auto-detects Capital One (Card &amp; Bank), Relay Business Checking, and generic CSV exports
+                Auto-detects Capital One, Relay, and generic CSV exports
               </p>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".csv,text/csv"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) handleFilePicked(file)
-                  e.target.value = ''
-                }}
-              />
             </div>
           ) : (
-            <div className="space-y-4">
+            <div
+              onDragOver={(e) => {
+                e.preventDefault()
+                setDragActive(true)
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault()
+                setDragActive(false)
+                const files = Array.from(e.dataTransfer.files || [])
+                if (files.length > 0) void handleFilesPicked(files)
+              }}
+              className={`space-y-4 rounded-xl transition ${dragActive ? 'ring-2 ring-teal-500 ring-offset-4' : ''}`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-900">{selectedFile?.name}</span>
-                    <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800">
-                      {institutionLabel(preview.detected_institution)}
-                    </span>
-                    <span className="text-xs text-slate-400">{preview.total_rows} rows detected</span>
+                  <div className="text-sm font-semibold text-slate-900">
+                    {queuedFiles.length === 1
+                      ? '1 file ready to import'
+                      : `${queuedFiles.length} files ready to import`}
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Confirm the account name and column mapping, then import into the review queue.
+                    {totalQueuedRows} total rows detected &bull; Card Review will open automatically after import
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedFile(null)
-                      setPreview(null)
-                    }}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add More CSVs
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setQueuedFiles([])}
                     className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
                   >
-                    Cancel
+                    Clear
                   </button>
                   <button
                     type="button"
@@ -388,106 +462,142 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                     onClick={handleImport}
                     className="rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-teal-800 disabled:opacity-50"
                   >
-                    {uploading ? 'Analyzing & Importing...' : `Import ${preview.total_rows} Rows`}
+                    {uploading
+                      ? 'Importing...'
+                      : queuedFiles.length === 1
+                        ? `Import ${totalQueuedRows} Rows`
+                        : `Import ${totalQueuedRows} Rows (${queuedFiles.length} Files)`}
                   </button>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-end gap-4">
-                <div className="w-64">
-                  <label className="mb-1 block text-xs font-medium text-slate-700">Account Label</label>
-                  <input
-                    type="text"
-                    value={accountLabel}
-                    onChange={(e) => setAccountLabel(e.target.value)}
-                    placeholder="e.g., Capital One Quicksilver"
-                    className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-900 focus:border-teal-600 focus:outline-none"
-                  />
-                </div>
+              {/* Queued Files List */}
+              <div className="space-y-3">
+                {queuedFiles.map((q) => (
+                  <div key={q.id} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="break-all text-sm font-semibold text-slate-900">{q.file.name}</span>
+                          <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800">
+                            {institutionLabel(q.preview.detected_institution)}
+                          </span>
+                          <span className="tabular-nums text-xs text-slate-500">{q.preview.total_rows} rows</span>
+                        </div>
+                      </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowMapper((s) => !s)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  Column Mapping
-                  {showMapper ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                </button>
-              </div>
+                      <button
+                        type="button"
+                        onClick={() => removeQueuedFile(q.id)}
+                        title="Remove file"
+                        className="rounded-lg p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
 
-              {showMapper && mapping && (
-                <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4 sm:grid-cols-3 lg:grid-cols-6">
-                  <MapSelect
-                    label="Date Column"
-                    headers={preview.headers}
-                    value={mapping.date_col}
-                    onChange={(v) => setMapping({ ...mapping, date_col: v })}
-                  />
-                  <MapSelect
-                    label="Description"
-                    headers={preview.headers}
-                    value={mapping.description_col}
-                    onChange={(v) => setMapping({ ...mapping, description_col: v })}
-                  />
-                  <MapSelect
-                    label="Amount (single)"
-                    headers={preview.headers}
-                    value={mapping.amount_col || ''}
-                    allowEmpty
-                    onChange={(v) => setMapping({ ...mapping, amount_col: v || null })}
-                  />
-                  <MapSelect
-                    label="Debit Column"
-                    headers={preview.headers}
-                    value={mapping.debit_col || ''}
-                    allowEmpty
-                    onChange={(v) => setMapping({ ...mapping, debit_col: v || null })}
-                  />
-                  <MapSelect
-                    label="Credit Column"
-                    headers={preview.headers}
-                    value={mapping.credit_col || ''}
-                    allowEmpty
-                    onChange={(v) => setMapping({ ...mapping, credit_col: v || null })}
-                  />
-                  <div className="flex flex-col justify-end">
-                    <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={mapping.invert_sign}
-                        onChange={(e) => setMapping({ ...mapping, invert_sign: e.target.checked })}
-                        className="rounded border-slate-300 text-teal-700"
-                      />
-                      Flip +/- sign
-                    </label>
+                    <div className="flex flex-wrap items-end gap-3">
+                      <div className="w-64">
+                        <label className="mb-1 block text-[11px] font-medium text-slate-600">Account Label</label>
+                        <input
+                          type="text"
+                          value={q.accountLabel}
+                          onChange={(e) => updateQueuedFile(q.id, { accountLabel: e.target.value })}
+                          placeholder="e.g., Capital One Card"
+                          className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
+                        />
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => updateQueuedFile(q.id, { showMapper: !q.showMapper })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                      >
+                        Column Mapping
+                        {q.showMapper ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                      </button>
+                    </div>
+
+                    {q.showMapper && (
+                      <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 bg-white p-3.5 sm:grid-cols-3 lg:grid-cols-6">
+                        <MapSelect
+                          label="Date Column"
+                          headers={q.preview.headers}
+                          value={q.mapping.date_col}
+                          onChange={(v) => updateQueuedFile(q.id, { mapping: { ...q.mapping, date_col: v } })}
+                        />
+                        <MapSelect
+                          label="Description"
+                          headers={q.preview.headers}
+                          value={q.mapping.description_col}
+                          onChange={(v) => updateQueuedFile(q.id, { mapping: { ...q.mapping, description_col: v } })}
+                        />
+                        <MapSelect
+                          label="Amount (single)"
+                          headers={q.preview.headers}
+                          value={q.mapping.amount_col || ''}
+                          allowEmpty
+                          onChange={(v) => updateQueuedFile(q.id, { mapping: { ...q.mapping, amount_col: v || null } })}
+                        />
+                        <MapSelect
+                          label="Debit Column"
+                          headers={q.preview.headers}
+                          value={q.mapping.debit_col || ''}
+                          allowEmpty
+                          onChange={(v) => updateQueuedFile(q.id, { mapping: { ...q.mapping, debit_col: v || null } })}
+                        />
+                        <MapSelect
+                          label="Credit Column"
+                          headers={q.preview.headers}
+                          value={q.mapping.credit_col || ''}
+                          allowEmpty
+                          onChange={(v) => updateQueuedFile(q.id, { mapping: { ...q.mapping, credit_col: v || null } })}
+                        />
+                        <div className="flex flex-col justify-end">
+                          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700">
+                            <input
+                              type="checkbox"
+                              checked={q.mapping.invert_sign}
+                              onChange={(e) =>
+                                updateQueuedFile(q.id, { mapping: { ...q.mapping, invert_sign: e.target.checked } })
+                              }
+                              className="rounded border-slate-300 text-teal-700"
+                            />
+                            Flip +/- sign
+                          </label>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Sample preview (first 3 rows for single file, or when mapper is open) */}
+                    {(queuedFiles.length === 1 || q.showMapper) && (
+                      <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500">
+                            <tr>
+                              {q.preview.headers.slice(0, 7).map((h) => (
+                                <th key={h} className="px-3 py-1.5">
+                                  {h}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {q.preview.sample_rows.slice(0, 3).map((r, idx) => (
+                              <tr key={idx}>
+                                {q.preview.headers.slice(0, 7).map((h) => (
+                                  <td key={h} className="max-w-[200px] truncate px-3 py-1.5 text-slate-600">
+                                    {r[h]}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
-
-              {/* Preview Table */}
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50 text-[11px] font-semibold text-slate-500">
-                    <tr>
-                      {preview.headers.slice(0, 7).map((h) => (
-                        <th key={h} className="px-3 py-2">
-                          {h}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {preview.sample_rows.slice(0, 4).map((r, idx) => (
-                      <tr key={idx}>
-                        {preview.headers.slice(0, 7).map((h) => (
-                          <td key={h} className="max-w-[200px] truncate px-3 py-2 text-slate-600">
-                            {r[h]}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                ))}
               </div>
             </div>
           )}
@@ -531,7 +641,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                     <FileSpreadsheet className="h-4 w-4 shrink-0 text-teal-700" />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="truncate text-sm font-semibold text-slate-900">{batch.filename}</span>
+                        <span className="break-all text-sm font-semibold text-slate-900">{batch.filename}</span>
                         <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-medium text-slate-600 ring-1 ring-slate-200">
                           {batch.account_label || institutionLabel(batch.institution)}
                         </span>
@@ -570,9 +680,13 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
           {(
             [
               { key: 'pending', label: 'All Pending', count: queueData?.counts.pending ?? 0 },
-              { key: 'needs_attention', label: 'Needs Review', count: (queueData?.counts.pending ?? 0) - (queueData?.counts.high_ready ?? 0) },
+              {
+                key: 'needs_attention',
+                label: 'Needs Review',
+                count: (queueData?.counts.pending ?? 0) - (queueData?.counts.high_ready ?? 0),
+              },
               { key: 'high', label: 'High Confidence', count: queueData?.counts.high_ready ?? 0 },
-              { key: 'flagged', label: 'Flagged', count: queueData?.counts.flagged ?? 0 },
+              { key: 'flagged', label: 'Recommend Skip', count: queueData?.counts.flagged ?? 0 },
               { key: 'skipped', label: 'Skipped', count: queueData?.counts.skipped ?? 0 },
             ] as { key: QueueTab; label: string; count: number }[]
           ).map((t) => (
@@ -616,10 +730,16 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                   type="button"
                   title="Delete this uploaded batch"
                   onClick={async () => {
-                    if (!confirm('Delete this uploaded batch and its pending rows? Already approved transactions remain in your ledger.')) return
+                    if (
+                      !confirm(
+                        'Delete this uploaded batch and its pending rows? Already approved transactions remain in your ledger.',
+                      )
+                    ) {
+                      return
+                    }
                     await api.deleteBatch(selectedBatchId)
                     setSelectedBatchId(undefined)
-                    await loadQueue()
+                    await loadQueue(null)
                     onDataChanged()
                   }}
                   className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
@@ -659,12 +779,13 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
             {visibleItems.map((item, idx) => {
               const draft = getDraft(item)
               const isBusy = busyId === item.id
+              const recommendSkip = item.is_duplicate || item.is_likely_transfer
 
               return (
                 <div
                   key={item.id}
                   className={`grid grid-cols-12 items-center gap-3 px-5 py-3.5 transition hover:bg-slate-50/70 ${
-                    item.is_duplicate || item.is_likely_transfer ? 'bg-amber-50/25' : ''
+                    recommendSkip ? 'bg-amber-50/35' : ''
                   }`}
                 >
                   {/* Date & Account */}
@@ -673,7 +794,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                     <div className="mt-0.5 truncate text-[11px] text-slate-400">{item.account}</div>
                   </div>
 
-                  {/* Editable Name + Raw Description */}
+                  {/* Editable Name + Skip Recommendations (raw bank string stays hidden in DB) */}
                   <div className="col-span-4 space-y-1">
                     <input
                       type="text"
@@ -682,44 +803,49 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' && item.status === 'pending') {
                           e.preventDefault()
-                          handleApprove(item)
+                          if (recommendSkip) {
+                            void handleSkip(item)
+                          } else {
+                            void handleApprove(item)
+                          }
                         }
                       }}
                       className="w-full rounded-lg border border-transparent bg-transparent px-2 py-1 text-sm font-medium text-slate-900 transition hover:border-slate-200 hover:bg-white focus:border-teal-600 focus:bg-white focus:outline-none"
                     />
-                    <div className="flex flex-wrap items-center gap-1.5 px-2">
-                      <span className="max-w-[260px] truncate font-mono text-[10px] text-slate-400" title={item.raw_description}>
-                        {item.raw_description}
-                      </span>
-                      {item.is_duplicate && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
-                          <AlertTriangle className="h-2.5 w-2.5" />
-                          Possible Duplicate
-                        </span>
-                      )}
-                      {item.is_likely_transfer && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                          <ArrowLeftRight className="h-2.5 w-2.5" />
-                          {item.transfer_reason || 'Likely Transfer'}
-                        </span>
-                      )}
-                    </div>
+                    {recommendSkip && (
+                      <div className="flex flex-wrap items-center gap-1.5 px-2">
+                        {item.is_duplicate && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+                            <AlertTriangle className="h-2.5 w-2.5" />
+                            Recommend Skip: Duplicate
+                          </span>
+                        )}
+                        {item.is_likely_transfer && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                            <ArrowLeftRight className="h-2.5 w-2.5" />
+                            Recommend Skip: {item.transfer_reason || 'Likely Transfer'}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Proposed Category + Confidence */}
-                  <div className="col-span-3 space-y-1">
+                  <div className={`col-span-3 space-y-1 ${recommendSkip ? 'opacity-70' : ''}`}>
                     <CategoryPicker
                       categories={categories}
                       value={draft.category}
                       onChange={(cat) => setDraft(item, { category: cat })}
                       compact
                     />
-                    <div className="flex items-center gap-1.5">
-                      <ConfidenceBadge level={item.confidence_level} confidence={item.confidence} />
-                      <span className="truncate text-[10px] text-slate-400" title={item.reason}>
-                        {item.reason}
-                      </span>
-                    </div>
+                    {!recommendSkip && (
+                      <div className="flex items-center gap-1.5">
+                        <ConfidenceBadge level={item.confidence_level} confidence={item.confidence} />
+                        <span className="truncate text-[10px] text-slate-400" title={item.reason}>
+                          {item.reason}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {/* Amount */}
@@ -737,16 +863,29 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                   <div className="col-span-2 flex items-center justify-end gap-1.5">
                     {item.status === 'pending' ? (
                       <>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleApprove(item)}
-                          title="Approve (or press Enter in name field)"
-                          className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:opacity-40"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          Approve
-                        </button>
+                        {recommendSkip ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleSkip(item)}
+                            title="Recommended: Skip (or press Enter)"
+                            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-700 disabled:opacity-40"
+                          >
+                            <SkipForward className="h-3.5 w-3.5" />
+                            Skip
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleApprove(item)}
+                            title="Approve (or press Enter)"
+                            className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-800 disabled:opacity-40"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Approve
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={isBusy}
@@ -768,15 +907,27 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                         >
                           <Scissors className="h-3.5 w-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          disabled={isBusy}
-                          onClick={() => handleSkip(item)}
-                          title="Skip / Ignore"
-                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
+                        {recommendSkip ? (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleApprove(item)}
+                            title="Approve anyway"
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 transition hover:border-teal-200 hover:bg-teal-50 hover:text-teal-700"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleSkip(item)}
+                            title="Skip / Ignore"
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-400 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </>
                     ) : (
                       <button
@@ -803,7 +954,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
               {loading ? 'Loading queue...' : tab === 'skipped' ? 'No skipped items' : 'Review queue is all clear!'}
             </h3>
             <p className="mt-1 text-xs text-slate-500">
-              Upload a Capital One or Relay CSV statement whenever you are ready to categorize new transactions.
+              Upload one or more bank CSV files whenever you are ready to categorize new transactions.
             </p>
             {!showUpload && (
               <button
@@ -812,7 +963,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                 className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
               >
                 <Upload className="h-3.5 w-3.5" />
-                Upload Statement CSV
+                Upload Statement CSV(s)
               </button>
             )}
           </div>
@@ -863,7 +1014,9 @@ function ConfidenceBadge({ level, confidence }: { level: 'high' | 'medium' | 'lo
   }[level]
 
   return (
-    <span className={`tabular-nums inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${styles}`}>
+    <span
+      className={`tabular-nums inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold ring-1 ${styles}`}
+    >
       {Math.round(confidence * 100)}%
     </span>
   )

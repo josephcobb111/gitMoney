@@ -34,16 +34,34 @@ DATE_FORMATS = (
 )
 
 TRANSFER_PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"\bcapital one\b.*\b(autopay|payment|pymt|mobile pmt)\b", re.I), "Likely credit card payment"),
     (
-        re.compile(r"\b(autopay|online payment|payment\s*[-–]?\s*thank you|credit crd epay|card payment|epayment)\b", re.I),
+        re.compile(
+            r"\b(capital one|chase|fidelity|amex|american express|citi|discover|barclays|elan|synchrony|apple card)\b"
+            r".*\b(autopay|payment|pymt|pmt|epay|crcardpmt|credit\s*crd|card\s*services|bill\s*pay|card)\b",
+            re.I,
+        ),
         "Likely credit card payment",
     ),
     (
-        re.compile(r"\b(internal transfer|account transfer|transfer (to|from) (checking|savings|360)|online transfer)\b", re.I),
+        re.compile(
+            r"\b(autopay|online payment|mobile pmt|payment\s*[-–]?\s*thank you|"
+            r"credit\s*crd|crcardpmt|card payment|epayment|cc\s+payment)\b",
+            re.I,
+        ),
+        "Likely credit card payment",
+    ),
+    (
+        re.compile(
+            r"\b(internal transfer|account transfer|online transfer|monthly transfer|scheduled transfer|"
+            r"transfer (to|from) (checking|savings|360|money market|account))\b",
+            re.I,
+        ),
         "Likely internal bank transfer",
     ),
-    (re.compile(r"\b(direct deposit|payroll|salary|interest paid|dividend)\b", re.I), "Likely income / deposit"),
+    (
+        re.compile(r"\b(direct deposit|payroll|salary|interest paid|monthly interest|dividend|tax refund)\b", re.I),
+        "Likely income / deposit",
+    ),
 ]
 
 

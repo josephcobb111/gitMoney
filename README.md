@@ -4,7 +4,7 @@ A clean, local-first, 100% offline personal finance app built with **Python (Fas
 
 Designed to replace manual transaction entry with a fast **Statement Import → Review & Approve → Cashflow & Monthly Spending** workflow — while keeping all financial data strictly local on your machine.
 
-## Features (v1)
+## Features
 
 - **Strictly Local & Offline**: All transactions, rules, budgets, and ML categorization stay on your machine in a single SQLite file (`data/gitmoney.db`, gitignored by default). Zero cloud APIs, zero bank-credential sharing, zero fees.
 - **CSV Statement Import**: Built-in parsers for **Capital One** (Credit Card & Checking/Savings) and **Relay**, plus a flexible **Generic CSV** mapper for any bank export. Automatically flags potential duplicates and internal transfers/credit card payments.

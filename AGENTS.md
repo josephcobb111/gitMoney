@@ -73,7 +73,7 @@ This file provides repository instructions, architecture context, and domain inv
 - `frontend/src/`: Monarch-inspired minimal React + TypeScript + Tailwind SPA
   - `App.tsx`: Top-level navigation, metadata loading, global Quick Exclusion Toggle state, drill-down routing to filtered Ledger, and global Add Transaction modal.
   - `api.ts`, `types.ts`, `utils.ts`: Typed API client, domain interfaces, currency/date formatters.
-  - `components/`: `Layout.tsx` (sidebar + global quick-filter toggle bar), `CategoryPicker.tsx` (top recent categories + *"Show all"* toggle + live search), `AddTransactionModal.tsx`, `SplitModal.tsx`.
+  - `components/`: `Layout.tsx` (sidebar + global quick-filter toggle bar), `CategoryPicker.tsx` (top recent categories + *"Show all"* toggle + live search), `ReviewCardModal.tsx` (pop-up card triage opened automatically after CSV import, with Recommended Skip as default `Enter` action on duplicates/transfers), `AddTransactionModal.tsx`, `SplitModal.tsx`.
   - `pages/`: `MonthlySpendingPage.tsx`, `CashflowPage.tsx`, `ReviewQueuePage.tsx`, `LedgerPage.tsx`, `RulesPage.tsx`, `SettingsPage.tsx`.
 - `start.sh` & `start.command`: Single-command / double-clickable macOS launcher.
 - `pyproject.toml`, `setup.cfg`, `.coveragerc`, `.pre-commit-config.yaml`, `.bumpversion.cfg`, `Makefile`, `.github/workflows/ci.yml`: QA, coverage, versioning, and CI configuration.
@@ -100,8 +100,14 @@ Preserve these invariants when modifying backend or frontend code:
    - Multi-category retailers and P2P platforms in `AMBIGUOUS_MERCHANTS` (e.g., Amazon, Target, Walmart, Zelle, Venmo, CashApp, PayPal) must **never** be auto-locked into a rigid auto-learned rule and have their predicted confidence capped below `0.80` so they stay visible in the Review Queue for manual renaming/categorization.
 6. **Smart Category Ranking:**
    - `/api/categories` sorts categories by `(recent_count DESC, total_count DESC, name ASC)` anchored to the latest transaction date in SQLite (`recent_window_months`, default `18`), flagging the top `top_categories_limit` (default `12`) as `is_top = True`.
+7. **Clean Display Names & Hidden Raw Descriptions:**
+   - `clean_display_name` strips bank boilerplate prefixes (`Withdrawal from ...`, `Debit Card Purchase - ...`, `ACH Withdrawal - ...`, store `#` / order `*` codes) so proposed transaction names are concise and human-readable (e.g., `"Withdrawal from Metro Gas QGC"` → `"Metro Gas QGC"`).
+   - `raw_description` is preserved in SQLite (`transactions` and `pending_transactions`) for reconciliation, duplicate detection, and rule matching, but kept hidden from the user-facing UI.
+8. **Recommended Skip Safety & Multi-CSV Import:**
+   - Rows flagged with `is_duplicate` or `is_likely_transfer` recommend **Skip** as the primary action (and default `Enter` key action) so fast review never accidentally logs credit card payments, transfers, or duplicates.
+   - `ReviewQueuePage` supports multi-file CSV drag-and-drop/selection and opens `ReviewCardModal` automatically right after import.
 
-## Roadmap / Future Phases (Out of v1 Scope)
+## Roadmap / Future Enhancements
 Planned future enhancements discussed with the user (do not build unless asked):
 - **Budget planner tab** (income, pre-tax/post-tax deductions, recurring bill definitions)
 - **Net Worth tracking** (point-in-time assets/liabilities + historical snapshots)

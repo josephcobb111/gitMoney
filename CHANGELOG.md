@@ -4,7 +4,7 @@ All notable changes to **gitMoney** are documented in this file.
 
 ## 0.1.0
 
-Initial v1 release of **gitMoney** — local-first, strictly offline personal finance application.
+Initial release of **gitMoney** — local-first, strictly offline personal finance application.
 
 ### What's Included
 - **Statement Import & Parsers**: Capital One (credit card & checking/savings), Relay business checking, and generic auto-mapped CSV importer with duplicate and transfer/payment detection.

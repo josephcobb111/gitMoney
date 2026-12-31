@@ -43,8 +43,29 @@ AMBIGUOUS_MERCHANTS = {
 }
 
 NOISE_TOKENS_RE = re.compile(
-    r"\b(?:pos|debit|credit|purchase|card|ach|withdrawal|payment|sq|tst|sp|pp|www|"
-    r"inc|llc|corp|co|store|mktp|us|usa|online|autopay|recurring|bill)\b",
+    r"\b(?:pos|debit|credit|purchase|card|ach|withdrawal|deposit|payment|from|to|sq|tst|sp|pp|www|"
+    r"inc|llc|corp|co|store|mktp|us|usa|online|autopay|recurring|bill|external|electronic)\b",
+    re.IGNORECASE,
+)
+
+BANK_PREFIX_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(
+        r"^(?:External|Electronic|ACH|Online|Recurring|Automated|Mobile|Debit\s+Card|Check\s+Card|POS)?\s*"
+        r"(?:Withdrawal|Debit|Deposit|Credit|Payment|Purchase)\s+(?:from|to|at)\s+",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"^(?:POS\s+Debit|POS\s+Purchase|Debit\s+Card\s+Purchase|Check\s+Card\s+Purchase|Card\s+Purchase|"
+        r"ACH\s+(?:Debit|Credit|Withdrawal|Deposit)|Recurring\s+Payment|Online\s+Payment|Electronic\s+Payment|"
+        r"External\s+(?:Withdrawal|Deposit)|Withdrawal|Deposit|Purchase|Debit)\s*[-:]\s*",
+        re.IGNORECASE,
+    ),
+    re.compile(r"^(?:Visa|Mastercard|Debit)\s+(?:Check\s+)?Card\s+\d+\s*[-:]\s*", re.IGNORECASE),
+    re.compile(r"^(?:SQ\s*\*|TST\*\s*|SP\s+|PP\*|PAYPAL\s*\*)", re.IGNORECASE),
+]
+
+ZELLE_PREFIX_RE = re.compile(
+    r"^zelle\s+(?:(?:instant\s+)?(?:payment|money|transfer)\s+)?(?:sent\s+|received\s+)?(?:to|from)\s+",
     re.IGNORECASE,
 )
 
@@ -58,11 +79,22 @@ class Prediction:
     suggested_name: str
 
 
+def _strip_bank_prefixes(text: str) -> str:
+    s = text.strip()
+    for _ in range(3):
+        prev = s
+        for rx in BANK_PREFIX_PATTERNS:
+            s = rx.sub("", s).strip()
+        if s == prev:
+            break
+    return s
+
+
 def normalize_merchant(text: str) -> str:
     """Normalize a raw bank description or transaction name for matching."""
     if not text:
         return ""
-    s = text.lower().strip()
+    s = _strip_bank_prefixes(text).lower().strip()
     # Strip trailing store numbers, order IDs, asterisk codes (e.g. AMZN MKTP US*2R4X9)
     s = re.sub(r"\*[a-z0-9]+", " ", s)
     s = re.sub(r"#\s*\d+", " ", s)
@@ -92,19 +124,34 @@ def extract_rule_pattern(raw_description: str, clean_name: str) -> Optional[str]
 
 
 def clean_display_name(raw_description: str) -> str:
-    """Produce a readable default Transaction Name from a raw bank string."""
+    """Produce a simpler, readable Transaction Name from a raw bank string."""
     if not raw_description:
         return "Unnamed Transaction"
-    s = raw_description.strip()
-    # Remove common bank prefixes like "POS Debit - Visa Check Card 1234 - "
-    s = re.sub(r"^(?:POS\s+Debit|Debit\s+Card\s+Purchase|ACH\s+(?:Debit|Credit)|Withdrawal|Purchase)\s*[-:]\s*", "", s, flags=re.IGNORECASE)
-    s = re.sub(r"\*[A-Z0-9]{4,}", "", s)
-    s = re.sub(r"\s{2,}", " ", s).strip(" -")
+    s = _strip_bank_prefixes(raw_description)
+
+    if ZELLE_PREFIX_RE.match(s):
+        s = "Zelle - " + ZELLE_PREFIX_RE.sub("", s).strip()
+
+    # Strip order IDs, store numbers, and trailing US/USA boilerplate
+    s = re.sub(r"\*[A-Z0-9]{2,}", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"#\s*\d+[A-Z0-9-]*", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"\b(?:AMZN\s+MKTP(?:\s+US)?|AMAZON\s+MKTPL(?:ACE)?|AMAZON\.COM)\b", "Amazon", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s{2,}", " ", s).strip(" -*#")
+
     if not s:
         s = raw_description.strip()
-    # Title-case ALL-CAPS bank descriptions gently while preserving mixed case
+
+    # Title-case ALL-CAPS bank descriptions while preserving short acronyms (e.g., BP, CVS, QGC)
     if s.isupper() and len(s) > 3:
-        s = s.title()
+        words = s.split()
+        formatted: list[str] = []
+        for w in words:
+            if len(w) <= 3 and w.isalpha() and w not in {"THE", "AND", "FOR", "GAS", "BAR", "PUB", "GYM", "PET", "CAR"}:
+                formatted.append(w)
+            else:
+                formatted.append(w.title())
+        s = " ".join(formatted)
+
     return s[:120]
 
 

@@ -19,7 +19,7 @@ from app.models import (
     PendingUpdate,
     SplitRequest,
 )
-from app.parsers import find_duplicate_transaction, parse_csv_transactions, preview_csv
+from app.parsers import detect_transfer, find_duplicate_transaction, parse_csv_transactions, preview_csv
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
 
@@ -511,21 +511,32 @@ def bulk_approve_pending(payload: BulkApproveRequest):
 
 @router.post("/pending/rescore")
 def rescore_pending():
-    """Re-run the offline categorizer on all currently pending rows."""
+    """Re-run the offline categorizer, display-name cleaner, and transfer detector on pending rows."""
     categorizer.invalidate()
     updated = 0
     with db_session() as conn:
         rows = conn.execute("SELECT * FROM pending_transactions WHERE status = 'pending'").fetchall()
         for r in rows:
             pred = categorizer.predict(conn, r["raw_description"], float(r["amount"]))
+            is_transfer, transfer_reason = detect_transfer(r["raw_description"], float(r["amount"]))
             ensure_category_exists(conn, pred.category)
             conn.execute(
                 """
                 UPDATE pending_transactions
-                SET proposed_category = ?, confidence = ?, confidence_level = ?, reason = ?
+                SET proposed_name = ?, proposed_category = ?, confidence = ?, confidence_level = ?,
+                    reason = ?, is_likely_transfer = ?, transfer_reason = ?
                 WHERE id = ?
                 """,
-                (pred.category, pred.confidence, pred.confidence_level, pred.reason, int(r["id"])),
+                (
+                    pred.suggested_name,
+                    pred.category,
+                    pred.confidence,
+                    pred.confidence_level,
+                    pred.reason,
+                    1 if is_transfer else int(r["is_likely_transfer"]),
+                    transfer_reason or (r["transfer_reason"] or ""),
+                    int(r["id"]),
+                ),
             )
             updated += 1
     return {"rescored": updated}

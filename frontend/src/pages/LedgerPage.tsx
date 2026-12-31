@@ -365,11 +365,6 @@ export function LedgerPage({
                           </td>
                           <td className="px-3 py-3">
                             <div className="font-medium text-slate-900">{tx.name}</div>
-                            {tx.raw_description && tx.raw_description.toLowerCase() !== tx.name.toLowerCase() && (
-                              <div className="max-w-xs truncate font-mono text-[10px] text-slate-400">
-                                {tx.raw_description}
-                              </div>
-                            )}
                           </td>
                           <td className="px-3 py-3">
                             <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100/90 px-2.5 py-0.5 text-xs font-medium text-slate-700">

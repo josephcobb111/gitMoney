@@ -52,10 +52,7 @@ export function Layout({
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-700 text-white shadow-sm">
             <Wallet className="h-5 w-5" />
           </div>
-          <div>
-            <div className="text-base font-bold tracking-tight text-slate-900">gitMoney</div>
-            <div className="text-[11px] font-medium text-slate-400">Local &amp; Offline</div>
-          </div>
+          <div className="text-base font-bold tracking-tight text-slate-900">gitMoney</div>
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-2">
@@ -141,11 +138,7 @@ export function Layout({
                   )
                 })}
               </>
-            ) : (
-              <span className="text-xs font-medium text-slate-400">
-                100% local SQLite storage &bull; Strictly offline categorization
-              </span>
-            )}
+            ) : null}
           </div>
 
           <div className="flex items-center gap-2.5">
