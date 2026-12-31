@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   FileSpreadsheet,
+  HeartPulse,
   Layers,
   Plus,
   RefreshCw,
@@ -20,7 +21,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { CategoryPicker } from '../components/CategoryPicker'
-import { ReviewCardModal } from '../components/ReviewCardModal'
+import { type PendingDraft, ReviewCardModal } from '../components/ReviewCardModal'
 import { SplitModal } from '../components/SplitModal'
 import type { Category, ColumnMapping, CsvPreview, ImportBatch, PendingResponse, PendingTransaction } from '../types'
 import { formatCurrency, formatShortDate, institutionLabel } from '../utils'
@@ -58,7 +59,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
   const [error, setError] = useState('')
 
   // Inline draft edits per pending row ID
-  const [drafts, setDrafts] = useState<Record<number, { name: string; category: string; notes: string }>>({})
+  const [drafts, setDrafts] = useState<Record<number, PendingDraft>>({})
   const [learnRules, setLearnRules] = useState(true)
   const [busyId, setBusyId] = useState<number | null>(null)
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -184,10 +185,15 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
     }
   }
 
-  const getDraft = (item: PendingTransaction) =>
-    drafts[item.id] || { name: item.proposed_name, category: item.proposed_category, notes: '' }
+  const getDraft = (item: PendingTransaction): PendingDraft =>
+    drafts[item.id] || {
+      name: item.proposed_name,
+      category: item.proposed_category,
+      notes: '',
+      is_hsa_eligible: item.is_hsa_eligible,
+    }
 
-  const setDraft = (item: PendingTransaction, patch: Partial<{ name: string; category: string; notes: string }>) => {
+  const setDraft = (item: PendingTransaction, patch: Partial<PendingDraft>) => {
     setDrafts((prev) => ({
       ...prev,
       [item.id]: { ...getDraft(item), ...patch },
@@ -202,6 +208,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
         name: d.name,
         category: d.category,
         notes: d.notes,
+        is_hsa_eligible: d.is_hsa_eligible,
         learn_rule: learnRules,
       })
       await loadQueue()
@@ -848,7 +855,7 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                     )}
                   </div>
 
-                  {/* Amount */}
+                  {/* Amount + HSA pill */}
                   <div className="col-span-1 text-right">
                     <span
                       className={`tabular-nums text-sm font-semibold ${
@@ -857,6 +864,23 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
                     >
                       {formatCurrency(item.amount)}
                     </span>
+                    {item.status === 'pending' && (
+                      <div className="mt-0.5 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setDraft(item, { is_hsa_eligible: !draft.is_hsa_eligible })}
+                          title="Toggle HSA Eligible"
+                          className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                            draft.is_hsa_eligible
+                              ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300'
+                              : 'text-slate-400 hover:bg-slate-100 hover:text-slate-600'
+                          }`}
+                        >
+                          <HeartPulse className="h-2.5 w-2.5" />
+                          HSA
+                        </button>
+                      </div>
+                    )}
                   </div>
 
                   {/* Actions */}

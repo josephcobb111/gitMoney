@@ -42,6 +42,7 @@ class TransactionOut(BaseModel):
     account: str
     source: str
     notes: str = ""
+    is_hsa_eligible: bool = False
     exported_at: Optional[str] = None
 
 
@@ -52,6 +53,7 @@ class TransactionCreate(BaseModel):
     amount: float
     account: str = "Manual"
     notes: str = ""
+    is_hsa_eligible: bool = False
 
 
 class TransactionUpdate(BaseModel):
@@ -61,12 +63,14 @@ class TransactionUpdate(BaseModel):
     amount: Optional[float] = None
     account: Optional[str] = None
     notes: Optional[str] = None
+    is_hsa_eligible: Optional[bool] = None
 
 
 class SplitPart(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     category: str = Field(min_length=1, max_length=100)
     amount: float
+    is_hsa_eligible: bool = False
 
 
 class SplitRequest(BaseModel):
@@ -107,6 +111,7 @@ class PendingTransactionOut(BaseModel):
     duplicate_of_id: Optional[int] = None
     is_likely_transfer: bool
     transfer_reason: str
+    is_hsa_eligible: bool = False
     status: Literal["pending", "approved", "skipped"]
 
 
@@ -115,6 +120,7 @@ class PendingUpdate(BaseModel):
     proposed_category: Optional[str] = None
     date: Optional[str] = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     amount: Optional[float] = None
+    is_hsa_eligible: Optional[bool] = None
 
 
 class PendingApproveRequest(BaseModel):
@@ -124,6 +130,7 @@ class PendingApproveRequest(BaseModel):
     amount: Optional[float] = None
     learn_rule: bool = True
     notes: str = ""
+    is_hsa_eligible: Optional[bool] = None
 
 
 class BulkApproveRequest(BaseModel):
@@ -198,9 +205,11 @@ class AppSettingsOut(BaseModel):
     last_sheets_export_at: str
     unexported_count: int
     total_transactions: int
+    defer_to_other_merchants: list[str] = Field(default_factory=list)
 
 
 class AppSettingsUpdate(BaseModel):
     recent_window_months: Optional[int] = Field(default=None, ge=1, le=120)
     top_categories_limit: Optional[int] = Field(default=None, ge=3, le=50)
     monthly_income: Optional[float] = Field(default=None, ge=0)
+    defer_to_other_merchants: Optional[list[str]] = None

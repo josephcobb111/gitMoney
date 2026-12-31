@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { X } from 'lucide-react'
+import { HeartPulse, X } from 'lucide-react'
 import { api } from '../api'
 import type { Category } from '../types'
 import { todayIso } from '../utils'
@@ -20,6 +20,7 @@ export function AddTransactionModal({ categories, onClose, onCreated }: AddTrans
   const [category, setCategory] = useState(categories[0]?.name || 'Food')
   const [account, setAccount] = useState('Venmo')
   const [notes, setNotes] = useState('')
+  const [isHsaEligible, setIsHsaEligible] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -49,6 +50,7 @@ export function AddTransactionModal({ categories, onClose, onCreated }: AddTrans
         amount: num,
         account: account.trim() || 'Manual',
         notes: notes.trim(),
+        is_hsa_eligible: isHsaEligible,
       })
       onCreated()
       onClose()
@@ -159,6 +161,19 @@ export function AddTransactionModal({ categories, onClose, onCreated }: AddTrans
               className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 placeholder-slate-400 focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/15"
             />
           </div>
+
+          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-slate-200/90 bg-slate-50/70 px-3.5 py-2.5">
+            <span className="flex items-center gap-2 text-xs font-medium text-slate-700">
+              <HeartPulse className={`h-4 w-4 ${isHsaEligible ? 'text-sky-600' : 'text-slate-400'}`} />
+              HSA Eligible Expense (track for future reimbursement)
+            </span>
+            <input
+              type="checkbox"
+              checked={isHsaEligible}
+              onChange={(e) => setIsHsaEligible(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+            />
+          </label>
 
           <div className="flex items-center justify-end gap-2 pt-2">
             <button

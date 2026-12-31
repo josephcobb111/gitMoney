@@ -20,6 +20,7 @@ export interface Transaction {
   account: string
   source: string
   notes: string
+  is_hsa_eligible: boolean
   exported_at: string | null
 }
 
@@ -64,6 +65,7 @@ export interface PendingTransaction {
   duplicate_of_id: number | null
   is_likely_transfer: boolean
   transfer_reason: string
+  is_hsa_eligible: boolean
   status: 'pending' | 'approved' | 'skipped'
 }
 
@@ -116,6 +118,7 @@ export interface AppSettings {
   last_sheets_export_at: string
   unexported_count: number
   total_transactions: number
+  defer_to_other_merchants: string[]
 }
 
 export interface DateBounds {
@@ -123,6 +126,10 @@ export interface DateBounds {
   max_date: string | null
   total_transactions: number
   pending_count: number
+  other_count: number
+  other_recent_count: number
+  hsa_count: number
+  hsa_total: number
   latest_year: number
   latest_month: number
 }

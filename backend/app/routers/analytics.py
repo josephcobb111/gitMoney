@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Query
@@ -24,8 +24,23 @@ def get_date_bounds():
     with db_session() as conn:
         row = conn.execute("SELECT MIN(date) AS min_date, MAX(date) AS max_date, COUNT(*) AS total FROM transactions").fetchone()
         pending_row = conn.execute("SELECT COUNT(*) AS cnt FROM pending_transactions WHERE status = 'pending'").fetchone()
-        # Latest month with at least 1 transaction
         latest_month_row = conn.execute("SELECT SUBSTR(date, 1, 7) AS ym FROM transactions ORDER BY date DESC LIMIT 1").fetchone()
+        other_all_row = conn.execute("SELECT COUNT(*) AS cnt FROM transactions WHERE category = 'Other'").fetchone()
+        hsa_row = conn.execute(
+            "SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0.0) AS total FROM transactions WHERE is_hsa_eligible = 1"
+        ).fetchone()
+
+        anchor_date_str = row["max_date"]
+        if anchor_date_str:
+            y, m, d = [int(x) for x in anchor_date_str.split("-")]
+            cutoff_90 = (date(y, m, d) - timedelta(days=90)).strftime("%Y-%m-%d")
+        else:
+            cutoff_90 = (date.today() - timedelta(days=90)).strftime("%Y-%m-%d")
+
+        other_recent_row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM transactions WHERE category = 'Other' AND date >= ?",
+            (cutoff_90,),
+        ).fetchone()
 
     today = date.today()
     if latest_month_row and latest_month_row["ym"]:
@@ -39,6 +54,10 @@ def get_date_bounds():
         "max_date": row["max_date"],
         "total_transactions": int(row["total"]),
         "pending_count": int(pending_row["cnt"]),
+        "other_count": int(other_all_row["cnt"]),
+        "other_recent_count": int(other_recent_row["cnt"]),
+        "hsa_count": int(hsa_row["cnt"]),
+        "hsa_total": round(float(hsa_row["total"]), 2),
         "latest_year": latest_year,
         "latest_month": latest_month,
     }

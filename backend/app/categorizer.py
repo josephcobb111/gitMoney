@@ -8,6 +8,7 @@ Layers:
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
@@ -28,6 +29,7 @@ AMBIGUOUS_MERCHANTS = {
     "amzn",
     "amzn mktp",
     "amazon.com",
+    "instacart",
     "target",
     "walmart",
     "costco",
@@ -77,6 +79,31 @@ class Prediction:
     confidence_level: str
     reason: str
     suggested_name: str
+
+
+DEFAULT_DEFER_TO_OTHER = ["amazon", "amzn", "instacart"]
+
+
+def get_defer_to_other_merchants(conn: sqlite3.Connection) -> list[str]:
+    """Return lowercase merchant substrings that default to 'Other' on first pass."""
+    row = conn.execute("SELECT value FROM app_settings WHERE key = 'defer_to_other_merchants'").fetchone()
+    if not row or not row["value"]:
+        return list(DEFAULT_DEFER_TO_OTHER)
+    try:
+        parsed = json.loads(row["value"])
+        if isinstance(parsed, list):
+            return [str(x).strip().lower() for x in parsed if str(x).strip()]
+    except (ValueError, TypeError):
+        pass
+    return list(DEFAULT_DEFER_TO_OTHER)
+
+
+def _matches_deferred_merchant(raw_description: str, clean_name: str, deferred: list[str]) -> bool:
+    haystacks = [raw_description.lower(), normalize_merchant(raw_description), clean_name.lower()]
+    for token in deferred:
+        if token and any(token in h for h in haystacks):
+            return True
+    return False
 
 
 def _strip_bank_prefixes(text: str) -> str:
@@ -252,9 +279,22 @@ class OfflineCategorizer:
 
         self._cache_signature = sig
 
-    def _match_rule(self, conn: sqlite3.Connection, raw_description: str, clean_name: str) -> Optional[sqlite3.Row]:
-        rules = conn.execute("""
+    def _match_rule(
+        self,
+        conn: sqlite3.Connection,
+        raw_description: str,
+        clean_name: str,
+        auto_learned_only: Optional[bool] = None,
+    ) -> Optional[sqlite3.Row]:
+        filter_sql = ""
+        if auto_learned_only is False:
+            filter_sql = "WHERE is_auto_learned = 0"
+        elif auto_learned_only is True:
+            filter_sql = "WHERE is_auto_learned = 1"
+
+        rules = conn.execute(f"""
             SELECT * FROM categorization_rules
+            {filter_sql}
             ORDER BY priority ASC, is_auto_learned ASC, hit_count DESC, id ASC
             """).fetchall()
 
@@ -300,17 +340,38 @@ class OfflineCategorizer:
         default_name = clean_display_name(raw_description)
         norm = normalize_merchant(raw_description)
 
-        # 1. Explicit / learned rules
-        rule = self._match_rule(conn, raw_description, default_name)
-        if rule is not None:
-            conf = 0.90 if rule["is_auto_learned"] else 0.97
-            suggested_name = rule["rename_to"].strip() or default_name
-            label = "Learned rule" if rule["is_auto_learned"] else "Rule"
+        # 1. Explicit user-created rules take highest priority
+        manual_rule = self._match_rule(conn, raw_description, default_name, auto_learned_only=False)
+        if manual_rule is not None:
+            suggested_name = manual_rule["rename_to"].strip() or default_name
             return Prediction(
-                category=rule["category"],
-                confidence=conf,
-                confidence_level=confidence_tier(conf),
-                reason=f"{label}: {rule['pattern']}",
+                category=manual_rule["category"],
+                confidence=0.97,
+                confidence_level="high",
+                reason=f"Rule: {manual_rule['pattern']}",
+                suggested_name=suggested_name,
+            )
+
+        # 2. Merchants configured to default to 'Other' on first pass (e.g., Amazon, Instacart)
+        deferred = get_defer_to_other_merchants(conn)
+        if _matches_deferred_merchant(raw_description, default_name, deferred):
+            return Prediction(
+                category="Other",
+                confidence=0.85,
+                confidence_level="high",
+                reason="Defaults to Other — revise later in Resolve Other",
+                suggested_name=default_name,
+            )
+
+        # 3. Auto-learned rules
+        auto_rule = self._match_rule(conn, raw_description, default_name, auto_learned_only=True)
+        if auto_rule is not None:
+            suggested_name = auto_rule["rename_to"].strip() or default_name
+            return Prediction(
+                category=auto_rule["category"],
+                confidence=0.90,
+                confidence_level="high",
+                reason=f"Learned rule: {auto_rule['pattern']}",
                 suggested_name=suggested_name,
             )
 
@@ -410,6 +471,11 @@ class OfflineCategorizer:
         category: str,
     ) -> None:
         """Create or reinforce an auto-learned merchant rule after user approval."""
+        deferred = get_defer_to_other_merchants(conn)
+        if category == "Other" or _matches_deferred_merchant(raw_description, clean_name, deferred):
+            self.invalidate()
+            return
+
         pattern = extract_rule_pattern(raw_description, clean_name)
         if not pattern:
             self.invalidate()

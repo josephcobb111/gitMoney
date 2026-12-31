@@ -92,6 +92,7 @@ export const api = {
     end_date?: string
     excluded_categories?: string[]
     unexported_only?: boolean
+    hsa_only?: boolean
     sort_by?: string
     sort_dir?: string
     limit?: number
@@ -111,6 +112,7 @@ export const api = {
     amount: number
     account: string
     notes?: string
+    is_hsa_eligible?: boolean
   }) =>
     request<Transaction>('/api/transactions', {
       method: 'POST',
@@ -120,7 +122,7 @@ export const api = {
 
   updateTransaction: (
     id: number,
-    payload: Partial<Pick<Transaction, 'name' | 'date' | 'category' | 'amount' | 'account' | 'notes'>>,
+    payload: Partial<Pick<Transaction, 'name' | 'date' | 'category' | 'amount' | 'account' | 'notes' | 'is_hsa_eligible'>>,
   ) =>
     request<Transaction>(`/api/transactions/${id}`, {
       method: 'PATCH',
@@ -131,7 +133,7 @@ export const api = {
   deleteTransaction: (id: number) =>
     request<{ deleted: number }>(`/api/transactions/${id}`, { method: 'DELETE' }),
 
-  splitTransaction: (id: number, parts: { name: string; category: string; amount: number }[]) =>
+  splitTransaction: (id: number, parts: { name: string; category: string; amount: number; is_hsa_eligible?: boolean }[]) =>
     request<Transaction[]>(`/api/transactions/${id}/split`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -195,7 +197,15 @@ export const api = {
 
   approvePending: (
     id: number,
-    payload: { name?: string; category?: string; date?: string; amount?: number; learn_rule?: boolean; notes?: string },
+    payload: {
+      name?: string
+      category?: string
+      date?: string
+      amount?: number
+      learn_rule?: boolean
+      notes?: string
+      is_hsa_eligible?: boolean
+    },
   ) =>
     request<{ approved_pending_id: number; transaction_id: number }>(`/api/imports/pending/${id}/approve`, {
       method: 'POST',
@@ -209,7 +219,7 @@ export const api = {
   restorePending: (id: number) =>
     request<{ restored_pending_id: number }>(`/api/imports/pending/${id}/restore`, { method: 'POST' }),
 
-  splitPending: (id: number, parts: { name: string; category: string; amount: number }[]) =>
+  splitPending: (id: number, parts: { name: string; category: string; amount: number; is_hsa_eligible?: boolean }[]) =>
     request<{ approved_pending_id: number; transaction_ids: number[] }>(`/api/imports/pending/${id}/split`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -258,7 +268,11 @@ export const api = {
   // Settings & Quick Exclusion Toggles
   getSettings: () => request<AppSettings>('/api/settings'),
 
-  updateSettings: (payload: Partial<Pick<AppSettings, 'recent_window_months' | 'top_categories_limit' | 'monthly_income'>>) =>
+  updateSettings: (
+    payload: Partial<
+      Pick<AppSettings, 'recent_window_months' | 'top_categories_limit' | 'monthly_income' | 'defer_to_other_merchants'>
+    >,
+  ) =>
     request<AppSettings>('/api/settings', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -297,6 +311,12 @@ export const api = {
       end_date: params.end_date,
       excluded_categories: params.excluded_categories?.join(','),
       mark_exported: params.mark_exported ?? true,
+    })}`,
+
+  exportHsaCsvUrl: (params?: { start_date?: string; end_date?: string }) =>
+    `/api/export/hsa-csv${qs({
+      start_date: params?.start_date,
+      end_date: params?.end_date,
     })}`,
 
   markAllExported: () => request<{ marked_count: number }>('/api/export/mark-all-exported', { method: 'POST' }),

@@ -9,6 +9,7 @@ interface CategoryPickerProps {
   compact?: boolean
   allowAllOption?: boolean
   allLabel?: string
+  dropUp?: boolean
   className?: string
 }
 
@@ -19,6 +20,7 @@ export function CategoryPicker({
   compact = false,
   allowAllOption = false,
   allLabel = 'All Categories',
+  dropUp = false,
   className = '',
 }: CategoryPickerProps) {
   const [open, setOpen] = useState(false)
@@ -96,7 +98,9 @@ export function CategoryPicker({
 
       {open && (
         <div
-          className="absolute left-0 z-50 mt-1.5 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl"
+          className={`absolute left-0 z-50 w-64 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl ${
+            dropUp ? 'bottom-full mb-1.5' : 'mt-1.5'
+          }`}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setOpen(false)
           }}

@@ -122,6 +122,7 @@ def init_db() -> None:
                 import_batch_id INTEGER REFERENCES import_batches(id) ON DELETE SET NULL,
                 external_hash TEXT,
                 notes TEXT NOT NULL DEFAULT '',
+                is_hsa_eligible INTEGER NOT NULL DEFAULT 0,
                 exported_at TEXT,
                 created_at TEXT NOT NULL
             );
@@ -142,6 +143,7 @@ def init_db() -> None:
                 duplicate_of_id INTEGER,
                 is_likely_transfer INTEGER NOT NULL DEFAULT 0,
                 transfer_reason TEXT NOT NULL DEFAULT '',
+                is_hsa_eligible INTEGER NOT NULL DEFAULT 0,
                 status TEXT NOT NULL DEFAULT 'pending',
                 approved_transaction_id INTEGER,
                 external_hash TEXT NOT NULL DEFAULT '',
@@ -183,17 +185,29 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_rules_priority ON categorization_rules(priority ASC, id ASC);
             """)
 
+        # Non-destructive schema migrations for existing local SQLite databases
+        _ensure_column(conn, "transactions", "is_hsa_eligible", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(conn, "pending_transactions", "is_hsa_eligible", "INTEGER NOT NULL DEFAULT 0")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_tx_hsa ON transactions(is_hsa_eligible)")
+
         defaults = {
             "recent_window_months": "18",
             "top_categories_limit": "12",
             "monthly_income": "0",
             "last_sheets_export_at": "",
+            "defer_to_other_merchants": '["amazon", "amzn", "instacart"]',
         }
         for key, value in defaults.items():
             conn.execute(
                 "INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)",
                 (key, value),
             )
+
+
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, definition: str) -> None:
+    existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in existing:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
 def ensure_category_exists(conn: sqlite3.Connection, category_name: str) -> str:

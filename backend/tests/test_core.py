@@ -97,7 +97,7 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
     assert items["CAPITAL ONE AUTOPAY PYMT"]["is_likely_transfer"] is True
     assert items["CAPITAL ONE AUTOPAY PYMT"]["amount"] == -450.00
     assert items["CORNER MARKET"]["is_duplicate"] is True
-    assert items["AMZN MKTP US*AB12CD"]["confidence"] < 0.80
+    assert items["AMZN MKTP US*AB12CD"]["proposed_category"] == "Other"
 
     # List batches & pending queue
     batches = client.get("/api/imports/batches").json()
@@ -369,3 +369,68 @@ def test_simplified_display_names_and_transfer_detection():
     assert is_t2 is True
     is_t3, _ = detect_transfer("Withdrawal from Metro Gas QGC", 42.10)
     assert is_t3 is False
+
+
+def test_hsa_eligibility_and_defer_to_other_workflow(client: TestClient):
+    _seed_synthetic_history(client)
+
+    # Amazon and Instacart default to Other on first pass
+    csv_bytes = (
+        "Transaction Date,Posted Date,Card No.,Description,Category,Debit,Credit\n"
+        "2026-03-02,2026-03-03,1234,INSTACART GROCERY,Groceries,88.40,\n"
+        "2026-03-04,2026-03-05,1234,AMZN MKTP US*9988,Merchandise,45.00,\n"
+        "2026-03-05,2026-03-06,1234,CITY PHARMACY,Health,32.50,\n"
+    ).encode("utf-8")
+    up = client.post("/api/imports/upload", files={"file": ("march.csv", csv_bytes, "text/csv")})
+    assert up.status_code == 200
+    by_raw = {it["raw_description"]: it for it in up.json()["items"]}
+    assert by_raw["INSTACART GROCERY"]["proposed_category"] == "Other"
+    assert by_raw["AMZN MKTP US*9988"]["proposed_category"] == "Other"
+
+    # Approve Instacart as Other, approve Pharmacy as Health + HSA Eligible
+    assert (
+        client.post(
+            f"/api/imports/pending/{by_raw['INSTACART GROCERY']['id']}/approve",
+            json={"category": "Other"},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            f"/api/imports/pending/{by_raw['CITY PHARMACY']['id']}/approve",
+            json={"category": "Health", "is_hsa_eligible": True},
+        ).status_code
+        == 200
+    )
+
+    # Date bounds reports both Other and HSA counts
+    bounds = client.get("/api/analytics/date-bounds").json()
+    assert bounds["other_count"] == 1
+    assert bounds["hsa_count"] == 1
+    assert bounds["hsa_total"] == pytest.approx(32.50, abs=0.01)
+
+    # Filter HSA-only in ledger & export HSA CSV
+    hsa_list = client.get("/api/transactions?hsa_only=true").json()
+    assert hsa_list["total_count"] == 1
+    assert hsa_list["items"][0]["is_hsa_eligible"] is True
+
+    hsa_csv = client.get("/api/export/hsa-csv")
+    assert hsa_csv.status_code == 200
+    assert int(hsa_csv.headers["X-Export-Row-Count"]) == 1
+    assert "City Pharmacy" in hsa_csv.text
+
+    # Resolve Other: re-categorize Instacart from Other -> Food
+    other_list = client.get("/api/transactions?category=Other").json()
+    assert other_list["total_count"] == 1
+    instacart_tx_id = other_list["items"][0]["id"]
+    upd = client.patch(
+        f"/api/transactions/{instacart_tx_id}",
+        json={"name": "Instacart - Groceries", "category": "Food", "is_hsa_eligible": False},
+    )
+    assert upd.status_code == 200
+    assert client.get("/api/analytics/date-bounds").json()["other_count"] == 0
+
+    # Update deferred merchants setting
+    s_upd = client.patch("/api/settings", json={"defer_to_other_merchants": ["amazon", "instacart", "target"]})
+    assert s_upd.status_code == 200
+    assert "target" in s_upd.json()["defer_to_other_merchants"]

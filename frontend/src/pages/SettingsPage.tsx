@@ -16,6 +16,7 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
   const [monthlyIncome, setMonthlyIncome] = useState('')
   const [topLimit, setTopLimit] = useState('12')
   const [recentMonths, setRecentMonths] = useState('18')
+  const [deferMerchants, setDeferMerchants] = useState('amazon, amzn, instacart')
   const [savedNotice, setSavedNotice] = useState('')
 
   // Export options
@@ -42,6 +43,7 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
     setMonthlyIncome(String(s.monthly_income))
     setTopLimit(String(s.top_categories_limit))
     setRecentMonths(String(s.recent_window_months))
+    setDeferMerchants((s.defer_to_other_merchants || []).join(', '))
   }
 
   useEffect(() => {
@@ -55,10 +57,15 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
 
   const handleSaveGeneral = async (e: React.FormEvent) => {
     e.preventDefault()
+    const parsedDefer = deferMerchants
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean)
     await api.updateSettings({
       monthly_income: parseFloat(monthlyIncome) || 0,
       top_categories_limit: parseInt(topLimit, 10) || 12,
       recent_window_months: parseInt(recentMonths, 10) || 18,
+      defer_to_other_merchants: parsedDefer,
     })
     await loadSettings()
     onDataChanged()
@@ -344,6 +351,21 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
                   className="tabular-nums w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 />
               </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-medium text-slate-700">
+                Default to &ldquo;Other&rdquo; on First Pass (comma-separated)
+              </label>
+              <input
+                type="text"
+                value={deferMerchants}
+                onChange={(e) => setDeferMerchants(e.target.value)}
+                placeholder="amazon, amzn, instacart"
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-900"
+              />
+              <p className="mt-1 text-[11px] text-slate-400">
+                Matching merchants default to &ldquo;Other&rdquo; during import so you can circle back in Resolve Other.
+              </p>
             </div>
             <button
               type="submit"

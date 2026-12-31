@@ -6,6 +6,7 @@ import {
   Plus,
   Settings,
   Sparkles,
+  Tag,
   Wallet,
 } from 'lucide-react'
 import type { FilterToggle, PageKey } from '../types'
@@ -15,10 +16,12 @@ interface LayoutProps {
   onNavigate: (page: PageKey) => void
   pendingCount: number
   unexportedCount: number
+  otherCount: number
   toggles: FilterToggle[]
   includedToggleMap: Record<string, boolean>
   onFlipToggle: (categoryName: string) => void
   onOpenAddModal: () => void
+  onOpenResolveOther: () => void
   children: React.ReactNode
 }
 
@@ -36,10 +39,12 @@ export function Layout({
   onNavigate,
   pendingCount,
   unexportedCount,
+  otherCount,
   toggles,
   includedToggleMap,
   onFlipToggle,
   onOpenAddModal,
+  onOpenResolveOther,
   children,
 }: LayoutProps) {
   const showToggleBar = activePage === 'monthly' || activePage === 'cashflow' || activePage === 'ledger'
@@ -142,6 +147,20 @@ export function Layout({
           </div>
 
           <div className="flex items-center gap-2.5">
+            {otherCount > 0 && (
+              <button
+                type="button"
+                onClick={onOpenResolveOther}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-900 transition hover:bg-amber-100/80"
+                title="Circle back and recategorize transactions labeled 'Other'"
+              >
+                <Tag className="h-3.5 w-3.5 text-amber-700" />
+                <span>Resolve Other</span>
+                <span className="tabular-nums rounded-full bg-amber-200/80 px-1.5 py-0.2 text-[10px] font-bold text-amber-900">
+                  {otherCount}
+                </span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onNavigate('review')}

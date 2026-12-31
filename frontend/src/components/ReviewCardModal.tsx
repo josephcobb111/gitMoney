@@ -4,8 +4,11 @@ import {
   ArrowLeftRight,
   Check,
   CheckCheck,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
+  HeartPulse,
   Layers,
   Scissors,
   SkipForward,
@@ -15,14 +18,21 @@ import type { Category, PendingTransaction } from '../types'
 import { formatCurrency, formatShortDate } from '../utils'
 import { CategoryPicker } from './CategoryPicker'
 
+export interface PendingDraft {
+  name: string
+  category: string
+  notes: string
+  is_hsa_eligible: boolean
+}
+
 interface ReviewCardModalProps {
   items: PendingTransaction[]
   initialIndex: number
   categories: Category[]
   learnRules: boolean
   onToggleLearnRules: (val: boolean) => void
-  getDraft: (item: PendingTransaction) => { name: string; category: string; notes: string }
-  setDraft: (item: PendingTransaction, patch: Partial<{ name: string; category: string; notes: string }>) => void
+  getDraft: (item: PendingTransaction) => PendingDraft
+  setDraft: (item: PendingTransaction, patch: Partial<PendingDraft>) => void
   onApprove: (item: PendingTransaction) => Promise<void>
   onSkip: (item: PendingTransaction) => Promise<void>
   onSplit: (item: PendingTransaction) => void
@@ -47,6 +57,7 @@ export function ReviewCardModal({
   const [index, setIndex] = useState(initialIndex)
   const [sessionTotal] = useState(Math.max(items.length, 1))
   const [reviewedCount, setReviewedCount] = useState(0)
+  const [showAllCats, setShowAllCats] = useState(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
 
   const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0
@@ -59,7 +70,17 @@ export function ReviewCardModal({
     }
   }, [index, safeIndex])
 
-  const topCategories = useMemo(() => categories.filter((c) => c.is_top).slice(0, 12), [categories])
+  useEffect(() => {
+    setShowAllCats(false)
+  }, [current?.id])
+
+  const { topCategories, otherCategories } = useMemo(() => {
+    const top = categories.filter((c) => c.is_top)
+    const rest = categories.filter((c) => !c.is_top)
+    return { topCategories: top, otherCategories: rest }
+  }, [categories])
+
+  const displayedCategories = showAllCats ? categories : topCategories
 
   const handleApproveCurrent = async () => {
     if (!current || busyId !== null) return
@@ -113,20 +134,24 @@ export function ReviewCardModal({
       } else if (e.key === 's' || e.key === 'S') {
         e.preventDefault()
         void handleSkipCurrent()
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault()
+        const curDraft = getDraft(current)
+        setDraft(current, { is_hsa_eligible: !curDraft.is_hsa_eligible })
       }
     }
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [current, busyId, items.length, recommendSkip, onClose, onApprove, onSkip])
+  }, [current, busyId, items.length, recommendSkip, onClose, onApprove, onSkip, getDraft, setDraft])
 
   const progressPct = Math.min(100, Math.round((reviewedCount / sessionTotal) * 100))
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]">
-      <div className="w-full max-w-xl rounded-3xl border border-slate-200/90 bg-white shadow-2xl">
+      <div className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-slate-200/90 bg-white shadow-2xl">
         {/* Top Bar + Progress */}
-        <div className="rounded-t-3xl border-b border-slate-100 bg-slate-50/70 px-6 py-3.5">
+        <div className="sticky top-0 z-10 rounded-t-3xl border-b border-slate-100 bg-slate-50/95 px-6 py-3.5 backdrop-blur-xs">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
               <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-teal-700 text-white">
@@ -284,10 +309,10 @@ export function ReviewCardModal({
                     )}
                   </div>
 
-                  {/* Quick-click top categories */}
-                  {topCategories.length > 0 && (
+                  {/* Quick-click category chips + inline Show All toggle */}
+                  {displayedCategories.length > 0 && (
                     <div className="flex flex-wrap gap-1.5">
-                      {topCategories.map((cat) => {
+                      {displayedCategories.map((cat) => {
                         const selected = draft.category === cat.name
                         return (
                           <button
@@ -305,19 +330,54 @@ export function ReviewCardModal({
                           </button>
                         )
                       })}
+
+                      {otherCategories.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllCats((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-full border border-dashed border-teal-300 bg-teal-50/40 px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
+                        >
+                          {showAllCats ? (
+                            <>
+                              <ChevronUp className="h-3 w-3" />
+                              Show fewer
+                            </>
+                          ) : (
+                            <>
+                              <ChevronDown className="h-3 w-3" />
+                              Show all ({otherCategories.length} more)
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   )}
 
-                  {/* Full searchable picker (with Show all) */}
+                  {/* Full searchable picker (opens upward inside modal so it never clips) */}
                   <CategoryPicker
                     categories={categories}
                     value={draft.category}
                     onChange={(cat) => setDraft(current, { category: cat })}
+                    dropUp
                   />
                 </div>
 
-                {/* Optional Note */}
-                <div>
+                {/* HSA Eligible Toggle + Optional Note */}
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setDraft(current, { is_hsa_eligible: !draft.is_hsa_eligible })}
+                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                      draft.is_hsa_eligible
+                        ? 'border-sky-300 bg-sky-50 text-sky-800 ring-1 ring-sky-200'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    }`}
+                    title="Track this expense as HSA eligible for future reimbursement (Shortcut: H)"
+                  >
+                    <HeartPulse className={`h-3.5 w-3.5 ${draft.is_hsa_eligible ? 'text-sky-600' : 'text-slate-400'}`} />
+                    <span>{draft.is_hsa_eligible ? 'HSA Eligible' : 'Mark HSA Eligible'}</span>
+                  </button>
+
                   <input
                     type="text"
                     value={draft.notes}
@@ -329,7 +389,7 @@ export function ReviewCardModal({
                       }
                     }}
                     placeholder="Add optional note..."
-                    className="w-full rounded-xl border border-slate-200/80 px-3.5 py-2 text-xs text-slate-700 placeholder-slate-400 focus:border-teal-600 focus:outline-none"
+                    className="min-w-[180px] flex-1 rounded-xl border border-slate-200/80 px-3.5 py-2 text-xs text-slate-700 placeholder-slate-400 focus:border-teal-600 focus:outline-none"
                   />
                 </div>
 
@@ -406,13 +466,15 @@ export function ReviewCardModal({
                     {recommendSkip ? (
                       <span>
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">Enter</kbd> Skip ·{' '}
-                        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">A</kbd> Approve anyway ·{' '}
+                        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">A</kbd> Approve ·{' '}
+                        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">H</kbd> HSA ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">←/→</kbd> Browse
                       </span>
                     ) : (
                       <span>
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">Enter</kbd> Approve ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">S</kbd> Skip ·{' '}
+                        <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">H</kbd> HSA ·{' '}
                         <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">←/→</kbd> Browse
                       </span>
                     )}

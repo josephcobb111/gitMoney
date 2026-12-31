@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
+
 from fastapi import APIRouter, HTTPException
 
+from app.categorizer import get_defer_to_other_merchants
 from app.database import db_session, ensure_category_exists, utc_now_iso
 from app.models import (
     AppSettingsOut,
@@ -39,6 +42,7 @@ def get_app_settings():
             last_sheets_export_at=get_setting(conn, "last_sheets_export_at", ""),
             unexported_count=unexported,
             total_transactions=total_tx,
+            defer_to_other_merchants=get_defer_to_other_merchants(conn),
         )
 
 
@@ -51,6 +55,9 @@ def update_app_settings(payload: AppSettingsUpdate):
             set_setting(conn, "top_categories_limit", str(payload.top_categories_limit))
         if payload.monthly_income is not None:
             set_setting(conn, "monthly_income", f"{payload.monthly_income:.2f}")
+        if payload.defer_to_other_merchants is not None:
+            cleaned = [m.strip().lower() for m in payload.defer_to_other_merchants if m and m.strip()]
+            set_setting(conn, "defer_to_other_merchants", json.dumps(cleaned))
     return get_app_settings()
 
 

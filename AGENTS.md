@@ -73,7 +73,7 @@ This file provides repository instructions, architecture context, and domain inv
 - `frontend/src/`: Monarch-inspired minimal React + TypeScript + Tailwind SPA
   - `App.tsx`: Top-level navigation, metadata loading, global Quick Exclusion Toggle state, drill-down routing to filtered Ledger, and global Add Transaction modal.
   - `api.ts`, `types.ts`, `utils.ts`: Typed API client, domain interfaces, currency/date formatters.
-  - `components/`: `Layout.tsx` (sidebar + global quick-filter toggle bar), `CategoryPicker.tsx` (top recent categories + *"Show all"* toggle + live search), `ReviewCardModal.tsx` (pop-up card triage opened automatically after CSV import, with Recommended Skip as default `Enter` action on duplicates/transfers), `AddTransactionModal.tsx`, `SplitModal.tsx`.
+  - `components/`: `Layout.tsx` (sidebar + global quick-filter toggle bar + Resolve Other trigger), `CategoryPicker.tsx` (top recent categories + *"Show all"* toggle + live search + optional `dropUp`), `ReviewCardModal.tsx` (pop-up card triage opened automatically after CSV import, inline *"Show all"* category expansion, HSA toggle, Recommended Skip as default `Enter` action), `ResolveOtherModal.tsx` (dedicated second-pass card workflow to eliminate `"Other"` transactions), `AddTransactionModal.tsx`, `SplitModal.tsx`.
   - `pages/`: `MonthlySpendingPage.tsx`, `CashflowPage.tsx`, `ReviewQueuePage.tsx`, `LedgerPage.tsx`, `RulesPage.tsx`, `SettingsPage.tsx`.
 - `start.sh` & `start.command`: Single-command / double-clickable macOS launcher.
 - `pyproject.toml`, `setup.cfg`, `.coveragerc`, `.pre-commit-config.yaml`, `.bumpversion.cfg`, `Makefile`, `.github/workflows/ci.yml`: QA, coverage, versioning, and CI configuration.
@@ -106,6 +106,11 @@ Preserve these invariants when modifying backend or frontend code:
 8. **Recommended Skip Safety & Multi-CSV Import:**
    - Rows flagged with `is_duplicate` or `is_likely_transfer` recommend **Skip** as the primary action (and default `Enter` key action) so fast review never accidentally logs credit card payments, transfers, or duplicates.
    - `ReviewQueuePage` supports multi-file CSV drag-and-drop/selection and opens `ReviewCardModal` automatically right after import.
+9. **First-Pass `"Other"` Deferral & Resolve Other Workflow:**
+   - Merchants listed in `app_settings['defer_to_other_merchants']` (default `["amazon", "amzn", "instacart"]`, configurable in Settings) default to `"Other"` on first-pass import (unless overridden by an explicit manual rule) and are excluded from auto-learned rule locking.
+   - `ResolveOtherModal` provides a dedicated card-based second pass (with timeframe filter, inline rename, split, HSA toggle, and full category expansion) to eliminate `"Other"` transactions.
+10. **HSA Reimbursement Tracking:**
+    - `transactions.is_hsa_eligible` and `pending_transactions.is_hsa_eligible` (auto-migrated non-destructively in `init_db`) track HSA-eligible expenses across Card Review, List Review, Manual Entry, Split, and Ledger, with an `HSA Eligible Only` filter and `/api/export/hsa-csv` export (leaving the 5-column Google Sheets export unchanged).
 
 ## Roadmap / Future Enhancements
 Planned future enhancements discussed with the user (do not build unless asked):

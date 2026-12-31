@@ -11,13 +11,14 @@ interface SplitModalProps {
   originalAmount: number
   categories: Category[]
   onClose: () => void
-  onConfirm: (parts: { name: string; category: string; amount: number }[]) => Promise<void>
+  onConfirm: (parts: { name: string; category: string; amount: number; is_hsa_eligible: boolean }[]) => Promise<void>
 }
 
 interface DraftPart {
   name: string
   category: string
   amount: string
+  is_hsa_eligible: boolean
 }
 
 export function SplitModal({
@@ -32,8 +33,8 @@ export function SplitModal({
   const half = (originalAmount / 2).toFixed(2)
   const remainder = (originalAmount - parseFloat(half)).toFixed(2)
   const [parts, setParts] = useState<DraftPart[]>([
-    { name: `${originalName} (1)`, category: originalCategory, amount: half },
-    { name: `${originalName} (2)`, category: categories[0]?.name || originalCategory, amount: remainder },
+    { name: `${originalName} (1)`, category: originalCategory, amount: half, is_hsa_eligible: false },
+    { name: `${originalName} (2)`, category: categories[0]?.name || originalCategory, amount: remainder, is_hsa_eligible: false },
   ])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -52,6 +53,7 @@ export function SplitModal({
         name: originalName,
         category: categories[0]?.name || originalCategory,
         amount: diff > 0 ? diff.toFixed(2) : '0.00',
+        is_hsa_eligible: false,
       },
     ])
   }
@@ -72,6 +74,7 @@ export function SplitModal({
       name: p.name.trim() || originalName,
       category: p.category,
       amount: parseFloat(p.amount),
+      is_hsa_eligible: p.is_hsa_eligible,
     }))
     if (parsed.some((p) => Number.isNaN(p.amount))) {
       setError('Every split row needs a valid amount.')
@@ -115,7 +118,7 @@ export function SplitModal({
           <div className="space-y-2.5">
             {parts.map((part, idx) => (
               <div key={idx} className="grid grid-cols-12 items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5">
-                <div className="col-span-5">
+                <div className="col-span-4">
                   <input
                     type="text"
                     value={part.name}
@@ -140,6 +143,20 @@ export function SplitModal({
                     onChange={(e) => updatePart(idx, { amount: e.target.value })}
                     className="tabular-nums w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-right text-xs text-slate-900 focus:border-teal-600 focus:outline-none"
                   />
+                </div>
+                <div className="col-span-1 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => updatePart(idx, { is_hsa_eligible: !part.is_hsa_eligible })}
+                    title="Mark split part as HSA eligible"
+                    className={`rounded-md px-1.5 py-1 text-[10px] font-bold transition ${
+                      part.is_hsa_eligible
+                        ? 'bg-sky-100 text-sky-800 ring-1 ring-sky-300'
+                        : 'bg-white text-slate-400 ring-1 ring-slate-200 hover:text-slate-600'
+                    }`}
+                  >
+                    HSA
+                  </button>
                 </div>
                 <div className="col-span-1 flex justify-end">
                   <button

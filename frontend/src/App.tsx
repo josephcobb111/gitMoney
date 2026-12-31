@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from './api'
 import { AddTransactionModal } from './components/AddTransactionModal'
 import { Layout } from './components/Layout'
+import { ResolveOtherModal } from './components/ResolveOtherModal'
 import { CashflowPage } from './pages/CashflowPage'
 import { LedgerPage, type LedgerInitialFilter } from './pages/LedgerPage'
 import { MonthlySpendingPage } from './pages/MonthlySpendingPage'
@@ -23,6 +24,7 @@ export default function App() {
   const [monthInitialized, setMonthInitialized] = useState(false)
 
   const [showAddModal, setShowAddModal] = useState(false)
+  const [showResolveOther, setShowResolveOther] = useState(false)
   const [ledgerFilter, setLedgerFilter] = useState<LedgerInitialFilter | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
 
@@ -92,10 +94,12 @@ export default function App() {
       onNavigate={setActivePage}
       pendingCount={bounds?.pending_count ?? 0}
       unexportedCount={unexportedCount}
+      otherCount={bounds?.other_count ?? 0}
       toggles={toggles}
       includedToggleMap={includedToggleMap}
       onFlipToggle={flipToggle}
       onOpenAddModal={() => setShowAddModal(true)}
+      onOpenResolveOther={() => setShowResolveOther(true)}
     >
       {activePage === 'monthly' && (
         <MonthlySpendingPage
@@ -132,6 +136,8 @@ export default function App() {
           onClearInitialFilter={() => setLedgerFilter(null)}
           refreshKey={refreshKey}
           onDataChanged={triggerRefresh}
+          otherCount={bounds?.other_count ?? 0}
+          onOpenResolveOther={() => setShowResolveOther(true)}
         />
       )}
 
@@ -146,6 +152,15 @@ export default function App() {
           categories={categories}
           onClose={() => setShowAddModal(false)}
           onCreated={triggerRefresh}
+        />
+      )}
+
+      {showResolveOther && (
+        <ResolveOtherModal
+          categories={categories}
+          bounds={bounds}
+          onClose={() => setShowResolveOther(false)}
+          onDataChanged={triggerRefresh}
         />
       )}
     </Layout>

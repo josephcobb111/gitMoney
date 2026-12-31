@@ -33,6 +33,7 @@ def _row_to_tx(r) -> TransactionOut:
         account=r["account"],
         source=r["source"],
         notes=r["notes"] or "",
+        is_hsa_eligible=bool(r["is_hsa_eligible"]),
         exported_at=r["exported_at"],
     )
 
@@ -46,6 +47,7 @@ def list_transactions(
     end_date: Optional[str] = None,
     excluded_categories: Optional[str] = Query(default=None, description="Comma-separated categories to exclude"),
     unexported_only: bool = False,
+    hsa_only: bool = False,
     sort_by: str = "date",
     sort_dir: str = "desc",
     limit: int = Query(default=100, ge=1, le=1000),
@@ -77,6 +79,9 @@ def list_transactions(
 
     if unexported_only:
         where.append("exported_at IS NULL")
+
+    if hsa_only:
+        where.append("is_hsa_eligible = 1")
 
     if excluded_categories:
         excl = [c.strip() for c in excluded_categories.split(",") if c.strip()]
@@ -123,9 +128,11 @@ def create_transaction(payload: TransactionCreate):
         now = utc_now_iso()
         cur = conn.execute(
             """
-            INSERT INTO transactions
-                (timestamp, name, raw_description, date, category, amount, account, source, notes, exported_at, created_at)
-            VALUES (?, ?, NULL, ?, ?, ?, ?, 'manual', ?, NULL, ?)
+            INSERT INTO transactions (
+                timestamp, name, raw_description, date, category, amount, account,
+                source, notes, is_hsa_eligible, exported_at, created_at
+            )
+            VALUES (?, ?, NULL, ?, ?, ?, ?, 'manual', ?, ?, NULL, ?)
             """,
             (
                 ts,
@@ -135,6 +142,7 @@ def create_transaction(payload: TransactionCreate):
                 round(float(payload.amount), 2),
                 payload.account.strip() or "Manual",
                 payload.notes.strip(),
+                1 if payload.is_hsa_eligible else 0,
                 now,
             ),
         )
@@ -163,6 +171,8 @@ def update_transaction(tx_id: int, payload: TransactionUpdate):
             updates["account"] = payload.account.strip() or "Manual"
         if payload.notes is not None:
             updates["notes"] = payload.notes.strip()
+        if payload.is_hsa_eligible is not None:
+            updates["is_hsa_eligible"] = 1 if payload.is_hsa_eligible else 0
 
         if updates:
             set_sql = ", ".join(f"{k} = ?" for k in updates)
@@ -206,9 +216,9 @@ def split_transaction(tx_id: int, payload: SplitRequest):
                 """
                 INSERT INTO transactions (
                     timestamp, name, raw_description, date, category, amount, account,
-                    source, import_batch_id, notes, exported_at, created_at
+                    source, import_batch_id, notes, is_hsa_eligible, exported_at, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
                 """,
                 (
                     existing["timestamp"],
@@ -221,6 +231,7 @@ def split_transaction(tx_id: int, payload: SplitRequest):
                     existing["source"],
                     existing["import_batch_id"],
                     existing["notes"] or "",
+                    1 if part.is_hsa_eligible else 0,
                     now,
                 ),
             )

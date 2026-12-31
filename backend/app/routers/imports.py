@@ -41,6 +41,7 @@ def _row_to_pending(r) -> PendingTransactionOut:
         duplicate_of_id=int(r["duplicate_of_id"]) if r["duplicate_of_id"] is not None else None,
         is_likely_transfer=bool(r["is_likely_transfer"]),
         transfer_reason=r["transfer_reason"] or "",
+        is_hsa_eligible=bool(r["is_hsa_eligible"]),
         status=r["status"],
     )
 
@@ -323,6 +324,8 @@ def update_pending(pending_id: int, payload: PendingUpdate):
             updates["date"] = payload.date
         if payload.amount is not None:
             updates["amount"] = round(float(payload.amount), 2)
+        if payload.is_hsa_eligible is not None:
+            updates["is_hsa_eligible"] = 1 if payload.is_hsa_eligible else 0
 
         if updates:
             set_sql = ", ".join(f"{k} = ?" for k in updates)
@@ -332,7 +335,17 @@ def update_pending(pending_id: int, payload: PendingUpdate):
     return _row_to_pending(row)
 
 
-def _approve_single(conn, pending_row, name: str, category: str, date_iso: str, amount: float, notes: str, learn_rule: bool) -> int:
+def _approve_single(
+    conn,
+    pending_row,
+    name: str,
+    category: str,
+    date_iso: str,
+    amount: float,
+    notes: str,
+    learn_rule: bool,
+    is_hsa_eligible: bool = False,
+) -> int:
     cat = ensure_category_exists(conn, category)
     ts = format_sheets_timestamp()
     now = utc_now_iso()
@@ -340,9 +353,9 @@ def _approve_single(conn, pending_row, name: str, category: str, date_iso: str, 
         """
         INSERT INTO transactions (
             timestamp, name, raw_description, date, category, amount, account,
-            source, import_batch_id, external_hash, notes, exported_at, created_at
+            source, import_batch_id, external_hash, notes, is_hsa_eligible, exported_at, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, ?, ?, NULL, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, ?, ?, ?, NULL, ?)
         """,
         (
             ts,
@@ -355,17 +368,20 @@ def _approve_single(conn, pending_row, name: str, category: str, date_iso: str, 
             int(pending_row["batch_id"]),
             pending_row["external_hash"],
             notes.strip(),
+            1 if is_hsa_eligible else 0,
             now,
         ),
     )
+    assert cur.lastrowid is not None
     tx_id = int(cur.lastrowid)
     conn.execute(
         """
         UPDATE pending_transactions
-        SET status = 'approved', proposed_name = ?, proposed_category = ?, date = ?, amount = ?, approved_transaction_id = ?
+        SET status = 'approved', proposed_name = ?, proposed_category = ?, date = ?,
+            amount = ?, is_hsa_eligible = ?, approved_transaction_id = ?
         WHERE id = ?
         """,
-        (name.strip(), cat, date_iso, round(float(amount), 2), tx_id, int(pending_row["id"])),
+        (name.strip(), cat, date_iso, round(float(amount), 2), 1 if is_hsa_eligible else 0, tx_id, int(pending_row["id"])),
     )
     if learn_rule:
         categorizer.learn_from_approval(conn, pending_row["raw_description"], name.strip(), cat)
@@ -383,6 +399,7 @@ def approve_pending(pending_id: int, payload: PendingApproveRequest):
         if pending["status"] == "approved":
             raise HTTPException(status_code=400, detail="Pending transaction is already approved")
 
+        hsa_val = payload.is_hsa_eligible if payload.is_hsa_eligible is not None else bool(pending["is_hsa_eligible"])
         tx_id = _approve_single(
             conn,
             pending,
@@ -392,6 +409,7 @@ def approve_pending(pending_id: int, payload: PendingApproveRequest):
             amount=payload.amount if payload.amount is not None else float(pending["amount"]),
             notes=payload.notes,
             learn_rule=payload.learn_rule,
+            is_hsa_eligible=hsa_val,
         )
     return {"approved_pending_id": pending_id, "transaction_id": tx_id}
 
@@ -446,9 +464,9 @@ def split_pending(pending_id: int, payload: SplitRequest):
                 """
                 INSERT INTO transactions (
                     timestamp, name, raw_description, date, category, amount, account,
-                    source, import_batch_id, external_hash, notes, exported_at, created_at
+                    source, import_batch_id, external_hash, notes, is_hsa_eligible, exported_at, created_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, NULL, 'Split transaction', NULL, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, NULL, 'Split transaction', ?, NULL, ?)
                 """,
                 (
                     ts,
@@ -459,6 +477,7 @@ def split_pending(pending_id: int, payload: SplitRequest):
                     round(float(part.amount), 2),
                     pending["account"] or "Imported CSV",
                     int(pending["batch_id"]),
+                    1 if part.is_hsa_eligible else 0,
                     now,
                 ),
             )
@@ -503,6 +522,7 @@ def bulk_approve_pending(payload: BulkApproveRequest):
                 amount=float(r["amount"]),
                 notes="",
                 learn_rule=payload.learn_rules,
+                is_hsa_eligible=bool(r["is_hsa_eligible"]),
             )
             approved_ids.append(int(r["id"]))
 
