@@ -375,6 +375,10 @@ def test_simplified_display_names_and_transfer_detection():
     assert is_t2 is True
     is_t3, _ = detect_transfer("Withdrawal from Metro Gas QGC", 42.10)
     assert is_t3 is False
+    is_t4, _ = detect_transfer("Savings Vault - Withdrawal to Household Checking XXXXXXX4321", 500.0)
+    assert is_t4 is True
+    is_t5, _ = detect_transfer("Move funds to Main Acct ****8765", 300.0, known_account_numbers={"8765"})
+    assert is_t5 is True
 
 
 def test_hsa_eligibility_and_defer_to_other_workflow(client: TestClient):

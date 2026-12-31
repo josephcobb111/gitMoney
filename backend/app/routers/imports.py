@@ -19,7 +19,13 @@ from app.models import (
     PendingUpdate,
     SplitRequest,
 )
-from app.parsers import detect_transfer, find_duplicate_transaction, parse_csv_transactions, preview_csv
+from app.parsers import (
+    detect_transfer,
+    find_duplicate_transaction,
+    get_known_account_last4s,
+    parse_csv_transactions,
+    preview_csv,
+)
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
 
@@ -102,7 +108,22 @@ async def upload_statement(
         transfer_count = 0
         high_conf_count = 0
 
+        known_last4s = get_known_account_last4s(conn)
         for item in parsed_rows:
+            digits = "".join(ch for ch in item.account_number if ch.isdigit())
+            if len(digits) >= 4:
+                known_last4s.add(digits[-4:])
+
+        for item in parsed_rows:
+            is_transfer = item.is_likely_transfer
+            transfer_reason = item.transfer_reason
+            if not is_transfer:
+                is_transfer, transfer_reason = detect_transfer(
+                    item.raw_description,
+                    item.amount,
+                    known_account_numbers=known_last4s,
+                )
+
             dup_id = find_duplicate_transaction(
                 conn,
                 date_iso=item.date,
@@ -124,16 +145,16 @@ async def upload_statement(
                 conn,
                 item.raw_description,
                 item.amount,
-                is_likely_transfer=item.is_likely_transfer,
+                is_likely_transfer=is_transfer,
                 account=item.account,
             )
             ensure_category_exists(conn, pred.category)
 
             if is_dup:
                 dup_count += 1
-            if item.is_likely_transfer:
+            if is_transfer:
                 transfer_count += 1
-            if pred.confidence_level == "high" and not is_dup and not item.is_likely_transfer:
+            if pred.confidence_level == "high" and not is_dup and not is_transfer:
                 high_conf_count += 1
 
             cur = conn.execute(
@@ -159,8 +180,8 @@ async def upload_statement(
                     pred.reason,
                     1 if is_dup else 0,
                     dup_id,
-                    1 if item.is_likely_transfer else 0,
-                    item.transfer_reason,
+                    1 if is_transfer else 0,
+                    transfer_reason,
                     1 if pred.is_hsa_eligible else 0,
                     item.external_hash,
                     now,
@@ -573,9 +594,14 @@ def rescore_pending():
     categorizer.invalidate()
     updated = 0
     with db_session() as conn:
+        known_last4s = get_known_account_last4s(conn)
         rows = conn.execute("SELECT * FROM pending_transactions WHERE status = 'pending'").fetchall()
         for r in rows:
-            is_transfer, transfer_reason = detect_transfer(r["raw_description"], float(r["amount"]))
+            is_transfer, transfer_reason = detect_transfer(
+                r["raw_description"],
+                float(r["amount"]),
+                known_account_numbers=known_last4s,
+            )
             effective_transfer = is_transfer or bool(r["is_likely_transfer"])
             pred = categorizer.predict(
                 conn,

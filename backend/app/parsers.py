@@ -59,10 +59,26 @@ TRANSFER_PATTERNS: list[tuple[re.Pattern[str], str]] = [
         "Likely internal bank transfer",
     ),
     (
+        re.compile(
+            r"\b(?:withdrawal|deposit|transfer)\s+(?:to|from)\b.*?(?:x{3,}|\*{3,})\d{3,4}\b",
+            re.I,
+        ),
+        "Likely internal bank transfer",
+    ),
+    (
+        re.compile(
+            r"\b(?:withdrawal|deposit)\s+(?:to|from)\s+.*?\b(?:checking|savings|360|money\s+market)\b",
+            re.I,
+        ),
+        "Likely internal bank transfer",
+    ),
+    (
         re.compile(r"\b(direct deposit|payroll|salary|interest paid|monthly interest|dividend|tax refund)\b", re.I),
         "Likely income / deposit",
     ),
 ]
+
+MASKED_ACCT_RE = re.compile(r"(?:x{2,}|\*{2,}|ending\s+in\s+|acct\s*#?\s*)(\d{4})\b", re.IGNORECASE)
 
 
 @dataclass
@@ -116,12 +132,37 @@ def parse_amount(raw: str) -> Optional[float]:
         return None
 
 
-def detect_transfer(raw_description: str, amount: float, tx_type: str = "") -> tuple[bool, str]:
+def detect_transfer(
+    raw_description: str,
+    amount: float,
+    tx_type: str = "",
+    known_account_numbers: Optional[set[str]] = None,
+) -> tuple[bool, str]:
     text = f"{raw_description} {tx_type}".strip()
     for rx, reason in TRANSFER_PATTERNS:
         if rx.search(text):
             return True, reason
+
+    # Check if the description references one of the user's own known 4-digit account numbers
+    if known_account_numbers:
+        for match in MASKED_ACCT_RE.finditer(text):
+            last4 = match.group(1)
+            if last4 in known_account_numbers:
+                return True, f"Likely internal transfer (linked account ····{last4})"
+
     return False, ""
+
+
+def get_known_account_last4s(conn: sqlite3.Connection) -> set[str]:
+    """Collect 4-digit account numbers seen across imported accounts for self-transfer detection."""
+    last4s: set[str] = set()
+    for table in ("transactions", "pending_transactions"):
+        rows = conn.execute(f"SELECT DISTINCT account_number FROM {table} WHERE account_number != ''").fetchall()
+        for r in rows:
+            digits = re.sub(r"\D", "", str(r["account_number"] or ""))
+            if len(digits) >= 4:
+                last4s.add(digits[-4:])
+    return last4s
 
 
 def _decode_csv(content: bytes) -> str:
