@@ -35,6 +35,7 @@ interface ReviewCardModalProps {
   setDraft: (item: PendingTransaction, patch: Partial<PendingDraft>) => void
   onApprove: (item: PendingTransaction) => Promise<void>
   onSkip: (item: PendingTransaction) => Promise<void>
+  onBulkSkipFlagged: () => Promise<number>
   onSplit: (item: PendingTransaction) => void
   onClose: () => void
   busyId: number | null
@@ -50,6 +51,7 @@ export function ReviewCardModal({
   setDraft,
   onApprove,
   onSkip,
+  onBulkSkipFlagged,
   onSplit,
   onClose,
   busyId,
@@ -58,10 +60,24 @@ export function ReviewCardModal({
   const [sessionTotal] = useState(Math.max(items.length, 1))
   const [reviewedCount, setReviewedCount] = useState(0)
   const [showAllCats, setShowAllCats] = useState(false)
+  const [inspectingFlagged, setInspectingFlagged] = useState(false)
+  const [bulkSkipping, setBulkSkipping] = useState(false)
   const nameInputRef = useRef<HTMLInputElement>(null)
 
-  const safeIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0
-  const current = items[safeIndex] ?? null
+  const { orderedItems, regularItems, flaggedItems } = useMemo(() => {
+    const regular = items.filter((it) => !it.is_duplicate && !it.is_likely_transfer)
+    const flagged = items.filter((it) => it.is_duplicate || it.is_likely_transfer)
+    return {
+      orderedItems: [...regular, ...flagged],
+      regularItems: regular,
+      flaggedItems: flagged,
+    }
+  }, [items])
+
+  const showSkipCheckpoint = regularItems.length === 0 && flaggedItems.length > 0 && !inspectingFlagged
+  const activeList = regularItems.length > 0 ? regularItems : flaggedItems
+  const safeIndex = activeList.length > 0 ? Math.min(index, activeList.length - 1) : 0
+  const current = showSkipCheckpoint ? null : (activeList[safeIndex] ?? null)
   const recommendSkip = Boolean(current && (current.is_duplicate || current.is_likely_transfer))
 
   useEffect(() => {
@@ -73,6 +89,18 @@ export function ReviewCardModal({
   useEffect(() => {
     setShowAllCats(false)
   }, [current?.id])
+
+  // If user clicked a specific flagged row from the list, allow viewing it immediately
+  useEffect(() => {
+    if (initialIndex > 0 && orderedItems[initialIndex]) {
+      const target = orderedItems[initialIndex]
+      if (target.is_duplicate || target.is_likely_transfer) {
+        setInspectingFlagged(true)
+        const fIdx = flaggedItems.findIndex((f) => f.id === target.id)
+        if (fIdx >= 0) setIndex(fIdx)
+      }
+    }
+  }, [])
 
   const catLookup = useMemo(() => new Map(categories.map((c) => [c.name, c])), [categories])
   const { topCategories, extraCategories } = useMemo(
@@ -104,6 +132,17 @@ export function ReviewCardModal({
     }
   }
 
+  const handleBulkSkipAll = async () => {
+    if (bulkSkipping) return
+    setBulkSkipping(true)
+    try {
+      const skipped = await onBulkSkipFlagged()
+      setReviewedCount((c) => c + skipped)
+    } finally {
+      setBulkSkipping(false)
+    }
+  }
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null
@@ -119,6 +158,12 @@ export function ReviewCardModal({
         return
       }
 
+      if (showSkipCheckpoint && !inInput && e.key === 'Enter') {
+        e.preventDefault()
+        void handleBulkSkipAll()
+        return
+      }
+
       if (inInput || !current || busyId !== null) return
 
       if (e.key === 'ArrowLeft') {
@@ -126,7 +171,7 @@ export function ReviewCardModal({
         setIndex((i) => Math.max(0, i - 1))
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
-        setIndex((i) => Math.min(items.length - 1, i + 1))
+        setIndex((i) => Math.min(activeList.length - 1, i + 1))
       } else if (e.key === 'Enter') {
         e.preventDefault()
         void handlePrimaryAction()
@@ -148,7 +193,19 @@ export function ReviewCardModal({
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [current, busyId, items.length, recommendSkip, onClose, onApprove, onSkip, getDraft, setDraft])
+  }, [
+    current,
+    busyId,
+    activeList.length,
+    recommendSkip,
+    showSkipCheckpoint,
+    bulkSkipping,
+    onClose,
+    onApprove,
+    onSkip,
+    getDraft,
+    setDraft,
+  ])
 
   const progressPct = Math.min(100, Math.round((reviewedCount / sessionTotal) * 100))
 
@@ -165,14 +222,20 @@ export function ReviewCardModal({
               <div>
                 <div className="text-xs font-semibold text-slate-900">Card Review</div>
                 <div className="tabular-nums text-[11px] text-slate-500">
-                  {current ? `${safeIndex + 1} of ${items.length} remaining` : 'Queue complete'}
-                  {reviewedCount > 0 && ` · ${reviewedCount} reviewed this session`}
+                  {showSkipCheckpoint
+                    ? `${flaggedItems.length} remaining (all recommended to skip)`
+                    : current
+                      ? regularItems.length > 0
+                        ? `${safeIndex + 1} of ${regularItems.length} to review${flaggedItems.length > 0 ? ` · ${flaggedItems.length} flagged to skip after` : ''}`
+                        : `${safeIndex + 1} of ${flaggedItems.length} flagged to skip`
+                      : 'Queue complete'}
+                  {reviewedCount > 0 && ` · ${reviewedCount} done`}
                 </div>
               </div>
             </div>
 
             <div className="flex items-center gap-1.5">
-              {items.length > 1 && (
+              {!showSkipCheckpoint && activeList.length > 1 && (
                 <div className="mr-1 flex items-center rounded-lg border border-slate-200 bg-white p-0.5">
                   <button
                     type="button"
@@ -185,8 +248,8 @@ export function ReviewCardModal({
                   </button>
                   <button
                     type="button"
-                    disabled={safeIndex >= items.length - 1}
-                    onClick={() => setIndex((i) => Math.min(items.length - 1, i + 1))}
+                    disabled={safeIndex >= activeList.length - 1}
+                    onClick={() => setIndex((i) => Math.min(activeList.length - 1, i + 1))}
                     title="Next card (→)"
                     className="rounded-md p-1 text-slate-500 transition hover:bg-slate-100 hover:text-slate-900 disabled:opacity-30"
                   >
@@ -214,7 +277,85 @@ export function ReviewCardModal({
         </div>
 
         {/* Card Body */}
-        {current ? (
+        {showSkipCheckpoint ? (
+          (() => {
+            const dupCnt = flaggedItems.filter((f) => f.is_duplicate).length
+            const transferCnt = flaggedItems.filter((f) => !f.is_duplicate && f.is_likely_transfer).length
+            return (
+              <div className="space-y-5 px-6 py-7">
+                <div className="text-center">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 ring-1 ring-amber-200">
+                    <SkipForward className="h-6 w-6" />
+                  </div>
+                  <h3 className="mt-3 text-lg font-bold text-slate-900">
+                    {reviewedCount > 0
+                      ? 'All regular transactions reviewed!'
+                      : 'All imported transactions are recommended to skip'}
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    The remaining{' '}
+                    <span className="tabular-nums font-semibold text-slate-800">{flaggedItems.length}</span>{' '}
+                    transaction{flaggedItems.length === 1 ? '' : 's'} are flagged as recommended to skip
+                    {dupCnt > 0 || transferCnt > 0
+                      ? ` (${[dupCnt > 0 ? `${dupCnt} duplicate${dupCnt === 1 ? '' : 's'}` : '', transferCnt > 0 ? `${transferCnt} transfer/credit${transferCnt === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ')})`
+                      : ''}
+                    .
+                  </p>
+                </div>
+
+                {/* Quick preview of flagged rows */}
+                <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-2xl border border-slate-200 bg-slate-50/50">
+                  {flaggedItems.slice(0, 8).map((f) => (
+                    <div key={f.id} className="flex items-center justify-between gap-3 px-4 py-2 text-xs">
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate font-medium text-slate-800">{f.proposed_name}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {formatShortDate(f.date)} ·{' '}
+                          {f.is_duplicate ? 'Duplicate' : f.transfer_reason || 'Likely transfer'}
+                        </div>
+                      </div>
+                      <span className="tabular-nums shrink-0 font-semibold text-slate-700">
+                        {formatCurrency(f.amount)}
+                      </span>
+                    </div>
+                  ))}
+                  {flaggedItems.length > 8 && (
+                    <div className="px-4 py-2 text-center text-[11px] text-slate-400">
+                      + {flaggedItems.length - 8} more flagged item{flaggedItems.length - 8 === 1 ? '' : 's'}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIndex(0)
+                      setInspectingFlagged(true)
+                    }}
+                    className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+                  >
+                    Review Individually
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={bulkSkipping}
+                    onClick={() => void handleBulkSkipAll()}
+                    className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700 disabled:opacity-50"
+                  >
+                    <SkipForward className="h-4 w-4" />
+                    {bulkSkipping ? 'Skipping...' : `Skip All Remaining (${flaggedItems.length})`}
+                  </button>
+                </div>
+
+                <div className="text-right text-[11px] text-slate-400">
+                  Press <kbd className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px]">Enter</kbd> to skip all remaining
+                </div>
+              </div>
+            )
+          })()
+        ) : current ? (
           (() => {
             const draft = getDraft(current)
             const isBusy = busyId === current.id

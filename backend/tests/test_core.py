@@ -107,6 +107,9 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
 
     pending_res = client.get("/api/imports/pending?status=pending").json()
     assert pending_res["counts"]["pending"] == 4
+    # Regular non-skip items must appear before flagged (duplicate/transfer) items
+    pending_flags = [it["is_duplicate"] or it["is_likely_transfer"] for it in pending_res["items"]]
+    assert pending_flags == [False, False, True, True]
 
     # Edit pending row inline
     cm_id = items["CORNER MARKET #442"]["id"]
@@ -178,6 +181,11 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
     dup_item = up_dup.json()["items"][0]
     assert dup_item["is_duplicate"] is True
     assert dup_item["duplicate_of_name"] == "City of Metro Water"
+
+    # Bulk-skip all remaining flagged items
+    bskip = client.post("/api/imports/pending/bulk-skip?flagged_only=true")
+    assert bskip.status_code == 200
+    assert bskip.json()["skipped_count"] >= 1
 
     # Delete original batch record cleanly
     del_batch = client.delete(f"/api/imports/batches/{up_data['batch_id']}")

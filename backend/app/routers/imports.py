@@ -347,7 +347,10 @@ def list_pending(
             f"""
             {PENDING_SELECT_SQL}
             WHERE {" AND ".join(where)}
-            ORDER BY p.date DESC, p.id ASC
+            ORDER BY
+                CASE WHEN p.is_duplicate = 1 OR p.is_likely_transfer = 1 THEN 1 ELSE 0 END ASC,
+                p.date DESC,
+                p.id ASC
             """,
             params,
         ).fetchall()
@@ -602,6 +605,28 @@ def bulk_approve_pending(payload: BulkApproveRequest):
             approved_ids.append(int(r["id"]))
 
     return {"approved_count": len(approved_ids), "approved_pending_ids": approved_ids}
+
+
+@router.post("/pending/bulk-skip")
+def bulk_skip_pending(
+    batch_id: Optional[int] = Query(default=None),
+    flagged_only: bool = Query(default=True),
+):
+    """Skip all remaining pending rows (defaults to flagged duplicate/transfer rows only)."""
+    where = ["status = 'pending'"]
+    params: list = []
+    if batch_id is not None:
+        where.append("batch_id = ?")
+        params.append(batch_id)
+    if flagged_only:
+        where.append("(is_duplicate = 1 OR is_likely_transfer = 1)")
+
+    with db_session() as conn:
+        cur = conn.execute(
+            f"UPDATE pending_transactions SET status = 'skipped' WHERE {' AND '.join(where)}",
+            params,
+        )
+    return {"skipped_count": cur.rowcount}
 
 
 @router.post("/pending/rescore")

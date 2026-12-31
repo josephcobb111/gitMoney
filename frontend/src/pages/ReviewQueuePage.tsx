@@ -1052,6 +1052,12 @@ export function ReviewQueuePage({ categories, onDataChanged }: ReviewQueuePagePr
           setDraft={setDraft}
           onApprove={handleApprove}
           onSkip={handleSkip}
+          onBulkSkipFlagged={async () => {
+            const res = await api.bulkSkip({ batch_id: selectedBatchId, flagged_only: true })
+            await loadQueue()
+            onDataChanged()
+            return res.skipped_count
+          }}
           onSplit={(item) => setSplittingItem(item)}
           onClose={() => setCardModalOpen(false)}
           busyId={busyId}

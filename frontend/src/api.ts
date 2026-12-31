@@ -245,6 +245,9 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  bulkSkip: (params?: { batch_id?: number; flagged_only?: boolean }) =>
+    request<{ skipped_count: number }>(`/api/imports/pending/bulk-skip${qs(params || {})}`, { method: 'POST' }),
+
   rescorePending: () => request<{ rescored: number }>('/api/imports/pending/rescore', { method: 'POST' }),
 
   // Rules
