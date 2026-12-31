@@ -1,0 +1,8 @@
+[run]
+source = backend/app
+omit =
+  backend/tests/*
+  backend/app/_version.py
+
+[report]
+show_missing = True

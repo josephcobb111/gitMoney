@@ -7,8 +7,8 @@ from typing import Optional
 
 from fastapi import APIRouter, Query
 
-from ..database import db_session
-from ..services import get_cashflow_analysis, get_monthly_spending
+from app.database import db_session
+from app.services import get_cashflow_analysis, get_monthly_spending
 
 router = APIRouter(prefix="/api/analytics", tags=["analytics"])
 
@@ -22,16 +22,10 @@ def _parse_excluded(excluded_categories: Optional[str]) -> list[str]:
 @router.get("/date-bounds")
 def get_date_bounds():
     with db_session() as conn:
-        row = conn.execute(
-            "SELECT MIN(date) AS min_date, MAX(date) AS max_date, COUNT(*) AS total FROM transactions"
-        ).fetchone()
-        pending_row = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM pending_transactions WHERE status = 'pending'"
-        ).fetchone()
+        row = conn.execute("SELECT MIN(date) AS min_date, MAX(date) AS max_date, COUNT(*) AS total FROM transactions").fetchone()
+        pending_row = conn.execute("SELECT COUNT(*) AS cnt FROM pending_transactions WHERE status = 'pending'").fetchone()
         # Latest month with at least 1 transaction
-        latest_month_row = conn.execute(
-            "SELECT SUBSTR(date, 1, 7) AS ym FROM transactions ORDER BY date DESC LIMIT 1"
-        ).fetchone()
+        latest_month_row = conn.execute("SELECT SUBSTR(date, 1, 7) AS ym FROM transactions ORDER BY date DESC LIMIT 1").fetchone()
 
     today = date.today()
     if latest_month_row and latest_month_row["ym"]:

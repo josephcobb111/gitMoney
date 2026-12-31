@@ -4,15 +4,15 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from ..database import db_session, ensure_category_exists, utc_now_iso
-from ..models import (
+from app.database import db_session, ensure_category_exists, utc_now_iso
+from app.models import (
     AppSettingsOut,
     AppSettingsUpdate,
     FilterToggleCreate,
     FilterToggleOut,
     FilterToggleUpdate,
 )
-from ..services import get_setting, set_setting
+from app.services import get_setting, set_setting
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -30,9 +30,7 @@ def _row_to_toggle(r) -> FilterToggleOut:
 @router.get("", response_model=AppSettingsOut)
 def get_app_settings():
     with db_session() as conn:
-        unexported = int(
-            conn.execute("SELECT COUNT(*) AS cnt FROM transactions WHERE exported_at IS NULL").fetchone()["cnt"]
-        )
+        unexported = int(conn.execute("SELECT COUNT(*) AS cnt FROM transactions WHERE exported_at IS NULL").fetchone()["cnt"])
         total_tx = int(conn.execute("SELECT COUNT(*) AS cnt FROM transactions").fetchone()["cnt"])
         return AppSettingsOut(
             recent_window_months=int(get_setting(conn, "recent_window_months", "18") or "18"),
@@ -59,9 +57,7 @@ def update_app_settings(payload: AppSettingsUpdate):
 @router.get("/toggles", response_model=list[FilterToggleOut])
 def list_toggles():
     with db_session() as conn:
-        rows = conn.execute(
-            "SELECT * FROM saved_filter_toggles ORDER BY sort_order ASC, id ASC"
-        ).fetchall()
+        rows = conn.execute("SELECT * FROM saved_filter_toggles ORDER BY sort_order ASC, id ASC").fetchall()
     return [_row_to_toggle(r) for r in rows]
 
 

@@ -90,8 +90,7 @@ def db_session() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     """Create tables and indexes if they do not exist."""
     with db_session() as conn:
-        conn.executescript(
-            """
+        conn.executescript("""
             CREATE TABLE IF NOT EXISTS categories (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT UNIQUE NOT NULL,
@@ -182,8 +181,7 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_pending_batch ON pending_transactions(batch_id);
             CREATE INDEX IF NOT EXISTS idx_pending_status ON pending_transactions(status);
             CREATE INDEX IF NOT EXISTS idx_rules_priority ON categorization_rules(priority ASC, id ASC);
-            """
-        )
+            """)
 
         defaults = {
             "recent_window_months": "18",

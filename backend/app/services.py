@@ -9,8 +9,8 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from .database import format_sheets_date, utc_now_iso
-from .models import CategoryOut
+from app.database import format_sheets_date, utc_now_iso
+from app.models import CategoryOut
 
 
 def get_setting(conn: sqlite3.Connection, key: str, default: str = "") -> str:
@@ -324,7 +324,7 @@ def export_sheets_csv(
     sql = f"""
         SELECT id, timestamp, name, date, category, amount
         FROM transactions
-        WHERE {' AND '.join(where_parts)}
+        WHERE {" AND ".join(where_parts)}
         {excl_sql}
         ORDER BY date ASC, id ASC
     """

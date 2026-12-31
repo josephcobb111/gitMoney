@@ -27,7 +27,7 @@ local_config*.json
 credentials.json
 token.json
 
-# Python
+# Python & QA artifacts
 .venv/
 venv/
 __pycache__/
@@ -36,6 +36,8 @@ __pycache__/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+htmlcov/
 *.egg-info/
 dist/
 build/

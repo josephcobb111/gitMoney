@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from ..database import db_session, pick_category_color, utc_now_iso
-from ..models import CategoryCreate, CategoryOut, CategoryUpdate
-from ..services import get_categories_ranked
+from app.database import db_session, pick_category_color, utc_now_iso
+from app.models import CategoryCreate, CategoryOut, CategoryUpdate
+from app.services import get_categories_ranked
 
 router = APIRouter(prefix="/api/categories", tags=["categories"])
 

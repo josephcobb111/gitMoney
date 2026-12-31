@@ -18,8 +18,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 
-from .categorizer import normalize_merchant
-from .models import ColumnMapping, CsvPreviewOut
+from app.categorizer import normalize_merchant
+from app.models import ColumnMapping, CsvPreviewOut
 
 DATE_FORMATS = (
     "%Y-%m-%d",
@@ -35,8 +35,14 @@ DATE_FORMATS = (
 
 TRANSFER_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bcapital one\b.*\b(autopay|payment|pymt|mobile pmt)\b", re.I), "Likely credit card payment"),
-    (re.compile(r"\b(autopay|online payment|payment\s*[-–]?\s*thank you|credit crd epay|card payment|epayment)\b", re.I), "Likely credit card payment"),
-    (re.compile(r"\b(internal transfer|account transfer|transfer (to|from) (checking|savings|360)|online transfer)\b", re.I), "Likely internal bank transfer"),
+    (
+        re.compile(r"\b(autopay|online payment|payment\s*[-–]?\s*thank you|credit crd epay|card payment|epayment)\b", re.I),
+        "Likely credit card payment",
+    ),
+    (
+        re.compile(r"\b(internal transfer|account transfer|transfer (to|from) (checking|savings|360)|online transfer)\b", re.I),
+        "Likely internal bank transfer",
+    ),
     (re.compile(r"\b(direct deposit|payroll|salary|interest paid|dividend)\b", re.I), "Likely income / deposit"),
 ]
 
@@ -141,7 +147,8 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
             ),
         )
 
-    # 2. Capital One Checking/Savings: Account Number, Transaction Description, Transaction Date, Transaction Type, Transaction Amount, Balance
+    # 2. Capital One Checking/Savings:
+    # Account Number, Transaction Description, Transaction Date, Transaction Type, Transaction Amount, Balance
     if "transaction description" in lower_map and "transaction amount" in lower_map and "transaction type" in lower_map:
         return (
             "capital_one_bank",
@@ -159,12 +166,7 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
         "date" in lower_map
         and "description" in lower_map
         and "amount" in lower_map
-        and (
-            "reference" in lower_map
-            or "account" in lower_map
-            or "status" in lower_map
-            or "payment method" in lower_map
-        )
+        and ("reference" in lower_map or "account" in lower_map or "status" in lower_map or "payment method" in lower_map)
     ):
         # Relay exports outflows as negative numbers; invert so expenses are positive
         invert = _infer_should_invert(rows, lower_map["amount"])
@@ -181,7 +183,9 @@ def detect_institution_and_mapping(headers: list[str], rows: list[dict[str, str]
 
     # 4. Generic fallback
     date_col = _find_header(headers, ("transaction date", "date", "posted date", "posting date")) or headers[0]
-    desc_col = _find_header(headers, ("description", "transaction description", "merchant", "name", "transaction name", "memo", "payee")) or (headers[1] if len(headers) > 1 else headers[0])
+    desc_col = _find_header(
+        headers, ("description", "transaction description", "merchant", "name", "transaction name", "memo", "payee")
+    ) or (headers[1] if len(headers) > 1 else headers[0])
     debit_col = _find_header(headers, ("debit", "outflow", "withdrawal"))
     credit_col = _find_header(headers, ("credit", "inflow", "deposit"))
     amount_col = _find_header(headers, ("amount", "transaction amount", "how much did it cost?", "value", "total"))
@@ -388,9 +392,7 @@ def find_duplicate_transaction(
 
     norm_in = set(normalize_merchant(raw_description).split())
     for cand in candidates:
-        cand_tokens = set(normalize_merchant(cand["name"] or "").split()) | set(
-            normalize_merchant(cand["raw_description"] or "").split()
-        )
+        cand_tokens = set(normalize_merchant(cand["name"] or "").split()) | set(normalize_merchant(cand["raw_description"] or "").split())
         # Same exact date + exact amount + any overlapping token (or empty token set)
         if cand["date"] == date_iso and (norm_in & cand_tokens or not norm_in):
             return int(cand["id"])

@@ -18,7 +18,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.naive_bayes import ComplementNB
 from sklearn.pipeline import FeatureUnion, Pipeline
 
-from .database import utc_now_iso
+from app.database import utc_now_iso
 
 # Multi-purpose retailers & P2P platforms where purchases span many categories.
 # We still propose categories for them, but we avoid creating rigid auto-learned rules
@@ -131,9 +131,7 @@ class OfflineCategorizer:
 
     def _get_signature(self, conn: sqlite3.Connection) -> tuple[str, int, int]:
         db_file = conn.execute("PRAGMA database_list").fetchone()["file"]
-        row = conn.execute(
-            "SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS max_id FROM transactions"
-        ).fetchone()
+        row = conn.execute("SELECT COUNT(*) AS cnt, COALESCE(MAX(id), 0) AS max_id FROM transactions").fetchone()
         return (str(db_file), int(row["cnt"]), int(row["max_id"]))
 
     def _ensure_trained(self, conn: sqlite3.Connection) -> None:
@@ -141,14 +139,12 @@ class OfflineCategorizer:
         if sig == self._cache_signature:
             return
 
-        rows = conn.execute(
-            """
+        rows = conn.execute("""
             SELECT name, raw_description, category
             FROM transactions
             WHERE category IS NOT NULL AND TRIM(category) != ''
             ORDER BY date ASC
-            """
-        ).fetchall()
+            """).fetchall()
 
         history_map: dict[str, Counter[str]] = defaultdict(Counter)
         name_pref_map: dict[str, Counter[str]] = defaultdict(Counter)
@@ -190,7 +186,10 @@ class OfflineCategorizer:
             features = FeatureUnion(
                 [
                     ("word", TfidfVectorizer(analyzer="word", ngram_range=(1, 2), sublinear_tf=True, min_df=1)),
-                    ("char", TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, min_df=2 if len(texts) > 25 else 1)),
+                    (
+                        "char",
+                        TfidfVectorizer(analyzer="char_wb", ngram_range=(3, 5), sublinear_tf=True, min_df=2 if len(texts) > 25 else 1),
+                    ),
                 ]
             )
             pipe = Pipeline(
@@ -207,12 +206,10 @@ class OfflineCategorizer:
         self._cache_signature = sig
 
     def _match_rule(self, conn: sqlite3.Connection, raw_description: str, clean_name: str) -> Optional[sqlite3.Row]:
-        rules = conn.execute(
-            """
+        rules = conn.execute("""
             SELECT * FROM categorization_rules
             ORDER BY priority ASC, is_auto_learned ASC, hit_count DESC, id ASC
-            """
-        ).fetchall()
+            """).fetchall()
 
         haystacks = [
             raw_description.lower().strip(),

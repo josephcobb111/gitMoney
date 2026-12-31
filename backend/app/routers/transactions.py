@@ -6,9 +6,9 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException, Query
 
-from ..categorizer import categorizer
-from ..database import db_session, ensure_category_exists, format_sheets_timestamp, utc_now_iso
-from ..models import SplitRequest, TransactionCreate, TransactionOut, TransactionUpdate
+from app.categorizer import categorizer
+from app.database import db_session, ensure_category_exists, format_sheets_timestamp, utc_now_iso
+from app.models import SplitRequest, TransactionCreate, TransactionOut, TransactionUpdate
 
 router = APIRouter(prefix="/api/transactions", tags=["transactions"])
 
@@ -105,9 +105,7 @@ def list_transactions(
             [*params, limit, offset],
         ).fetchall()
 
-        accounts_rows = conn.execute(
-            "SELECT DISTINCT account FROM transactions WHERE account != '' ORDER BY account ASC"
-        ).fetchall()
+        accounts_rows = conn.execute("SELECT DISTINCT account FROM transactions WHERE account != '' ORDER BY account ASC").fetchall()
 
     return {
         "items": [_row_to_tx(r) for r in rows],
@@ -206,8 +204,10 @@ def split_transaction(tx_id: int, payload: SplitRequest):
             cat = ensure_category_exists(conn, part.category)
             cur = conn.execute(
                 """
-                INSERT INTO transactions
-                    (timestamp, name, raw_description, date, category, amount, account, source, import_batch_id, notes, exported_at, created_at)
+                INSERT INTO transactions (
+                    timestamp, name, raw_description, date, category, amount, account,
+                    source, import_batch_id, notes, exported_at, created_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)
                 """,
                 (

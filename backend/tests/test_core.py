@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
-import os
+import json
 from pathlib import Path
 
 import pytest
@@ -47,6 +47,20 @@ def _seed_synthetic_history(client: TestClient) -> None:
         assert res.status_code == 201
 
 
+def test_health_and_date_bounds(client: TestClient):
+    assert client.get("/api/health").json()["status"] == "ok"
+    empty_bounds = client.get("/api/analytics/date-bounds").json()
+    assert empty_bounds["total_transactions"] == 0
+
+    _seed_synthetic_history(client)
+    bounds = client.get("/api/analytics/date-bounds").json()
+    assert bounds["total_transactions"] == 10
+    assert bounds["min_date"] == "2026-01-05"
+    assert bounds["max_date"] == "2026-02-10"
+    assert bounds["latest_year"] == 2026
+    assert bounds["latest_month"] == 2
+
+
 def test_capital_one_card_import_and_review_workflow(client: TestClient):
     _seed_synthetic_history(client)
 
@@ -78,19 +92,28 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
     assert up_data["duplicate_flagged"] == 1
 
     items = {it["raw_description"]: it for it in up_data["items"]}
-    # Corner Market should propose Food with high confidence
     assert items["CORNER MARKET #442"]["proposed_category"] == "Food"
     assert items["CORNER MARKET #442"]["amount"] == 55.40
-    # Autopay should be flagged as likely transfer and negative credit
     assert items["CAPITAL ONE AUTOPAY PYMT"]["is_likely_transfer"] is True
     assert items["CAPITAL ONE AUTOPAY PYMT"]["amount"] == -450.00
-    # Duplicate row should be flagged
     assert items["CORNER MARKET"]["is_duplicate"] is True
-    # Amazon should stay non-high confidence so user reviews/annotates it
     assert items["AMZN MKTP US*AB12CD"]["confidence"] < 0.80
 
-    # Approve Corner Market with edit + rule learning
+    # List batches & pending queue
+    batches = client.get("/api/imports/batches").json()
+    assert len(batches) == 1
+    assert batches[0]["pending_count"] == 4
+
+    pending_res = client.get("/api/imports/pending?status=pending").json()
+    assert pending_res["counts"]["pending"] == 4
+
+    # Edit pending row inline
     cm_id = items["CORNER MARKET #442"]["id"]
+    upd = client.patch(f"/api/imports/pending/{cm_id}", json={"proposed_name": "Corner Market Fresh"})
+    assert upd.status_code == 200
+    assert upd.json()["proposed_name"] == "Corner Market Fresh"
+
+    # Approve Corner Market with rule learning
     app_res = client.post(
         f"/api/imports/pending/{cm_id}/approve",
         json={"name": "Corner Market Groceries", "category": "Food", "learn_rule": True},
@@ -111,61 +134,179 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
     assert split_res.status_code == 200
     assert len(split_res.json()["transaction_ids"]) == 2
 
-    # Skip transfer row
+    # Skip and restore transfer row
     pay_id = items["CAPITAL ONE AUTOPAY PYMT"]["id"]
-    skip_res = client.post(f"/api/imports/pending/{pay_id}/skip")
-    assert skip_res.status_code == 200
+    assert client.post(f"/api/imports/pending/{pay_id}/skip").status_code == 200
+    assert client.post(f"/api/imports/pending/{pay_id}/restore").status_code == 200
+    assert client.post(f"/api/imports/pending/{pay_id}/skip").status_code == 200
+
+    # Rescore remaining pending rows
+    rescore = client.post("/api/imports/pending/rescore")
+    assert rescore.status_code == 200
+    assert rescore.json()["rescored"] >= 1
+
+    # Delete batch
+    del_batch = client.delete(f"/api/imports/batches/{up_data['batch_id']}")
+    assert del_batch.status_code == 200
 
 
-def test_relay_csv_sign_inversion(client: TestClient):
-    csv_content = (
+def test_capital_one_bank_relay_and_generic_parsers(client: TestClient):
+    _seed_synthetic_history(client)
+
+    # Capital One Bank (Checking/Savings)
+    cap_bank = (
+        "Account Number,Transaction Description,Transaction Date,Transaction Type,Transaction Amount,Balance\n"
+        "9999,CITY ELECTRIC AUTOPAY,02/15/26,Debit,148.00,5000.00\n"
+        "9999,DIRECT DEPOSIT PAYROLL,02/14/26,Credit,3000.00,5148.00\n"
+    ).encode("utf-8")
+    up_bank = client.post("/api/imports/upload", files={"file": ("capbank.csv", cap_bank, "text/csv")})
+    assert up_bank.status_code == 200
+    assert up_bank.json()["institution"] == "capital_one_bank"
+    bank_items = {it["raw_description"]: it for it in up_bank.json()["items"]}
+    assert bank_items["CITY ELECTRIC AUTOPAY"]["amount"] == 148.00
+    assert bank_items["DIRECT DEPOSIT PAYROLL"]["amount"] == -3000.00
+    assert bank_items["DIRECT DEPOSIT PAYROLL"]["is_likely_transfer"] is True
+
+    # Relay Business Checking
+    relay_csv = (
         "Date,Description,Amount,Type,Reference,Account,Status\n"
         "2026-02-10,OFFICE SUPPLIES CO,-75.25,Debit,REF1,Operating,Settled\n"
         "2026-02-11,CLIENT ACH DEPOSIT,2500.00,Credit,REF2,Operating,Settled\n"
     ).encode("utf-8")
-
-    up = client.post(
+    up_relay = client.post(
         "/api/imports/upload",
-        files={"file": ("relay.csv", csv_content, "text/csv")},
+        files={"file": ("relay.csv", relay_csv, "text/csv")},
         data={"account_label": "Relay Checking"},
     )
-    assert up.status_code == 200
-    items = {it["raw_description"]: it for it in up.json()["items"]}
-    # Outflow becomes positive expense
-    assert items["OFFICE SUPPLIES CO"]["amount"] == 75.25
-    # Deposit becomes negative & flagged as transfer/deposit
-    assert items["CLIENT ACH DEPOSIT"]["amount"] == -2500.00
-    assert items["CLIENT ACH DEPOSIT"]["is_likely_transfer"] is True
+    assert up_relay.status_code == 200
+    relay_items = {it["raw_description"]: it for it in up_relay.json()["items"]}
+    assert relay_items["OFFICE SUPPLIES CO"]["amount"] == 75.25
+    assert relay_items["CLIENT ACH DEPOSIT"]["amount"] == -2500.00
+    assert relay_items["CLIENT ACH DEPOSIT"]["is_likely_transfer"] is True
+
+    # Generic CSV with explicit column mapping override
+    generic_csv = ("Posted,MerchantName,TotalVal\n02/20/2026,Corner Market,(15.00)\n02/21/2026,Corner Market,42.50\n").encode("utf-8")
+    mapping = {
+        "date_col": "Posted",
+        "description_col": "MerchantName",
+        "amount_col": "TotalVal",
+        "invert_sign": False,
+    }
+    up_gen = client.post(
+        "/api/imports/upload",
+        files={"file": ("generic.csv", generic_csv, "text/csv")},
+        data={"account_label": "Other Card", "mapping_json": json.dumps(mapping)},
+    )
+    assert up_gen.status_code == 200
+    gen_items = up_gen.json()["items"]
+    assert len(gen_items) == 2
+    assert sorted(i["amount"] for i in gen_items) == [-15.00, 42.50]
+
+    # Bulk approve high confidence non-flagged items
+    bulk = client.post(
+        "/api/imports/pending/bulk-approve",
+        json={"min_confidence": 0.80, "exclude_flagged": True, "learn_rules": True},
+    )
+    assert bulk.status_code == 200
+    assert bulk.json()["approved_count"] >= 1
 
 
-def test_cashflow_living_expenses_and_generalized_toggle(client: TestClient):
+def test_ledger_crud_and_split(client: TestClient):
     _seed_synthetic_history(client)
 
-    # Mark Savings & SideBusiness as non-living expenses via Categories API
+    listed = client.get("/api/transactions?search=Corner&sort_by=amount&sort_dir=desc").json()
+    assert listed["total_count"] == 4
+    first_id = listed["items"][0]["id"]
+
+    # Update
+    patched = client.patch(f"/api/transactions/{first_id}", json={"name": "Corner Market Updated", "notes": "Weekly groceries"})
+    assert patched.status_code == 200
+    assert patched.json()["name"] == "Corner Market Updated"
+
+    # Split existing ledger transaction
+    split = client.post(
+        f"/api/transactions/{first_id}/split",
+        json={
+            "parts": [
+                {"name": "Groceries part", "category": "Food", "amount": 50.00},
+                {"name": "Household part", "category": "Housing", "amount": 34.50},
+            ]
+        },
+    )
+    assert split.status_code == 200
+    new_ids = [tx["id"] for tx in split.json()]
+    assert len(new_ids) == 2
+
+    # Delete one split piece
+    assert client.delete(f"/api/transactions/{new_ids[0]}").status_code == 200
+
+
+def test_rules_categories_and_settings_crud(client: TestClient):
+    _seed_synthetic_history(client)
+
+    # Create category
+    cat = client.post("/api/categories", json={"name": "Travel", "is_living_expense": True, "monthly_budget": 300.0})
+    assert cat.status_code == 201
+    cat_id = cat.json()["id"]
+    assert client.patch(f"/api/categories/{cat_id}", json={"monthly_budget": 350.0, "color": "#2563EB"}).status_code == 200
+
+    # Rules CRUD (contains, exact, startswith, regex)
+    r = client.post(
+        "/api/rules",
+        json={"pattern": "local cafe", "match_type": "contains", "category": "Food", "rename_to": "Local Cafe", "priority": 10},
+    )
+    assert r.status_code == 201
+    rule_id = r.json()["id"]
+    assert len(client.get("/api/rules").json()) == 1
+    assert client.patch(f"/api/rules/{rule_id}", json={"priority": 5}).status_code == 200
+
+    # Rule should take priority when predicting
+    csv_bytes = b"Date,Description,Amount\n2026-03-01,LOCAL CAFE DOWNTOWN,8.75\n"
+    up = client.post("/api/imports/upload", files={"file": ("cafe.csv", csv_bytes, "text/csv")})
+    assert up.status_code == 200
+    item = up.json()["items"][0]
+    assert item["proposed_category"] == "Food"
+    assert item["proposed_name"] == "Local Cafe"
+    assert item["confidence"] >= 0.95
+
+    assert client.delete(f"/api/rules/{rule_id}").status_code == 200
+
+    # Settings & Quick Toggles CRUD
+    s = client.patch("/api/settings", json={"monthly_income": 8000.0, "top_categories_limit": 10, "recent_window_months": 12})
+    assert s.status_code == 200
+    assert s.json()["monthly_income"] == 8000.0
+
+    tog = client.post("/api/settings/toggles", json={"label": "SideBusiness", "category_name": "SideBusiness", "default_included": True})
+    assert tog.status_code == 201
+    tog_id = tog.json()["id"]
+    assert client.patch(f"/api/settings/toggles/{tog_id}", json={"default_included": False}).status_code == 200
+    assert len(client.get("/api/settings/toggles").json()) == 1
+    assert client.delete(f"/api/settings/toggles/{tog_id}").status_code == 200
+
+
+def test_cashflow_monthly_spending_and_generalized_toggle(client: TestClient):
+    _seed_synthetic_history(client)
+
     cats = {c["name"]: c for c in client.get("/api/categories").json()}
     client.patch(f"/api/categories/{cats['Savings']['id']}", json={"is_living_expense": False})
     client.patch(f"/api/categories/{cats['SideBusiness']['id']}", json={"is_living_expense": False})
-
-    # Create a generalized quick exclusion toggle
-    tog = client.post(
-        "/api/settings/toggles",
-        json={"label": "SideBusiness", "category_name": "SideBusiness", "default_included": True},
-    )
-    assert tog.status_code == 201
+    client.patch(f"/api/categories/{cats['Food']['id']}", json={"monthly_budget": 300.0})
 
     # Full range with everything included
     cf_all = client.get("/api/analytics/cashflow?start_date=2026-01-01&end_date=2026-01-31").json()
-    # Living: Food (84.5+62.1+71.25-12.5 = 205.35) + Transportation (70) + Housing (145) = 420.35
     assert cf_all["living_expenses_actual"] == pytest.approx(420.35, abs=0.01)
-    # Annualized: 420.35 / 30 * 365 = 5114.26
     assert cf_all["living_expenses_annualized"] == pytest.approx(420.35 / 30 * 365, abs=0.02)
     assert cf_all["total_spend"] == pytest.approx(420.35 + 1000.00 + 220.00, abs=0.01)
 
     # With SideBusiness toggled off
-    cf_excl = client.get(
-        "/api/analytics/cashflow?start_date=2026-01-01&end_date=2026-01-31&excluded_categories=SideBusiness"
-    ).json()
+    cf_excl = client.get("/api/analytics/cashflow?start_date=2026-01-01&end_date=2026-01-31&excluded_categories=SideBusiness").json()
     assert cf_excl["total_spend"] == pytest.approx(420.35 + 1000.00, abs=0.01)
+
+    # Monthly Spending vs Budget
+    monthly = client.get("/api/analytics/monthly?year=2026&month=1&excluded_categories=SideBusiness").json()
+    assert monthly["total_budget"] == 300.0
+    assert monthly["living_actual"] == pytest.approx(420.35, abs=0.01)
+    assert len(monthly["trend"]) == 12
 
 
 def test_backwards_compatible_sheets_csv_export(client: TestClient):
@@ -178,9 +319,17 @@ def test_backwards_compatible_sheets_csv_export(client: TestClient):
     rows = list(csv.reader(io.StringIO(res.text)))
     assert rows[0] == ["Timestamp", "Transaction Name", "Date", "Category", "How much did it cost?"]
     assert len(rows) == 11
-    # Check M/D/YYYY date format
     assert rows[1][2] == "1/5/2026"
 
     # Subsequent unexported export should have 0 rows until a new transaction is added
     res2 = client.get("/api/export/sheets-csv?mode=unexported&mark_exported=true")
     assert int(res2.headers["X-Export-Row-Count"]) == 0
+
+    # Add a new tx and test mark-all-exported
+    client.post(
+        "/api/transactions",
+        json={"name": "Cash Coffee", "date": "2026-03-01", "category": "Food", "amount": 5.25, "account": "Cash"},
+    )
+    marked = client.post("/api/export/mark-all-exported")
+    assert marked.status_code == 200
+    assert marked.json()["marked_count"] == 1

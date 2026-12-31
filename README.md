@@ -62,10 +62,18 @@ python scripts/import_history.py --csv /path/to/your_history.csv
 
 Optionally pass `--config /path/to/local_config.json` to initialize monthly budgets, Living Expenses category flags, and default Quick Exclusion Toggles.
 
-## Running Tests
+## Running Tests & Quality Checks
+
+Install development tools once:
 
 ```bash
-cd backend
-source .venv/bin/activate
-pytest
+backend/.venv/bin/pip install -e ".[dev]"
 ```
+
+Then run the full QA suite (`ruff`, `flake8`, `mypy`, `pytest` with >=80% coverage, and frontend `tsc` + Vite build):
+
+```bash
+make check
+```
+
+See [AGENTS.md](AGENTS.md) for architecture notes and domain invariants, and [CHANGELOG.md](CHANGELOG.md) for release history.

@@ -1,0 +1,141 @@
+[project]
+name = "gitmoney"
+requires-python = ">=3.10"
+description = "Local-first, offline personal finance ledger, statement importer, and cashflow analyzer."
+readme = "README.md"
+license = {file = "LICENSE"}
+authors = [
+    {name = "Joseph Cobb"},
+]
+classifiers = [
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+dynamic = ["version", "dependencies"]
+
+[project.optional-dependencies]
+tests = [
+    "coverage",
+    "httpx>=0.27.0,<1.0.0",
+    "mypy",
+    "pytest>=8.3.0,<9.0.0",
+    "pytest-cov",
+]
+qa = [
+    "black",
+    "flake8",
+    "isort",
+    "mypy",
+    "pre-commit",
+    "pre-commit-hooks",
+    "ruff",
+]
+build = [
+    "bump2version",
+]
+dev = [
+    "gitmoney[tests]",
+    "gitmoney[qa]",
+    "gitmoney[build]",
+]
+
+[project.urls]
+repository = "https://github.com/josephcobb111/gitMoney"
+
+[build-system]
+requires = ["setuptools>=64.0.0"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.dynamic]
+version = {attr = "app._version.__version__"}
+dependencies = {file = "backend/requirements.txt"}
+
+[tool.setuptools.packages.find]
+where = ["backend"]
+
+###################################################################################################
+# Dev Tooling Configuration (aligned with cookiecutter-pypackage conventions)
+###################################################################################################
+
+# MYPY --------------------------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.12"
+mypy_path = "backend"
+warn_return_any = false
+warn_unused_configs = true
+ignore_missing_imports = true
+explicit_package_bases = true
+
+# PYTEST ------------------------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "6.0"
+addopts = "--cov=backend/app -vv -ra --cov-report=term-missing --cov-report=html --cov-fail-under=80"
+testpaths = ["backend/tests"]
+pythonpath = ["backend"]
+markers = [
+    "quality: code quality tests",
+]
+
+# RUFF --------------------------------------------------------------------------------------------
+[tool.ruff]
+target-version = "py310"
+src = ["backend"]
+line-length = 140
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "D",      # pydocstyle
+    "I",      # isort
+    "C",      # flake8-comprehensions
+    "TID252", # ban relative imports
+]
+ignore = [
+    "E111",
+    "E114",
+    "E117",
+    "E203",
+    "E501",
+    "D100",
+    "D101",
+    "D102",
+    "D103",
+    "D104",
+    "D107",
+    "D206",
+    "D300",
+    "D416",
+    "C901",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"__init__.py" = ["E402", "F401"]
+"_version.py" = ["E", "W", "F", "D", "I", "C"]
+"backend/tests/*" = ["E402", "D", "F841"]
+"backend/scripts/*" = ["E402", "D"]
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+# BLACK & ISORT -----------------------------------------------------------------------------------
+[tool.black]
+line-length = 140
+target-version = ["py310", "py311", "py312"]
+
+[tool.isort]
+profile = "black"
+multi_line_output = 3
+include_trailing_comma = true
+force_grid_wrap = 0
+use_parentheses = true
+line_length = 140
+known_first_party = ["app"]

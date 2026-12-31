@@ -7,9 +7,9 @@ from typing import Optional
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
 
-from ..categorizer import categorizer
-from ..database import db_session, ensure_category_exists, format_sheets_timestamp, utc_now_iso
-from ..models import (
+from app.categorizer import categorizer
+from app.database import db_session, ensure_category_exists, format_sheets_timestamp, utc_now_iso
+from app.models import (
     BulkApproveRequest,
     ColumnMapping,
     CsvPreviewOut,
@@ -19,7 +19,7 @@ from ..models import (
     PendingUpdate,
     SplitRequest,
 )
-from ..parsers import find_duplicate_transaction, parse_csv_transactions, preview_csv
+from app.parsers import find_duplicate_transaction, parse_csv_transactions, preview_csv
 
 router = APIRouter(prefix="/api/imports", tags=["imports"])
 
@@ -92,6 +92,7 @@ async def upload_statement(
             """,
             (filename, institution, acct_display, len(parsed_rows), now),
         )
+        assert batch_cur.lastrowid is not None
         batch_id = int(batch_cur.lastrowid)
 
         inserted_rows: list[PendingTransactionOut] = []
@@ -174,8 +175,7 @@ async def upload_statement(
 @router.get("/batches", response_model=list[ImportBatchOut])
 def list_batches():
     with db_session() as conn:
-        rows = conn.execute(
-            """
+        rows = conn.execute("""
             SELECT
                 b.*,
                 COALESCE(SUM(CASE WHEN p.status = 'pending' THEN 1 ELSE 0 END), 0) AS pending_count,
@@ -186,8 +186,7 @@ def list_batches():
             GROUP BY b.id
             ORDER BY b.id DESC
             LIMIT 50
-            """
-        ).fetchall()
+            """).fetchall()
     return [
         ImportBatchOut(
             id=int(r["id"]),
@@ -239,23 +238,28 @@ def list_pending(
         rows = conn.execute(
             f"""
             SELECT * FROM pending_transactions
-            WHERE {' AND '.join(where)}
+            WHERE {" AND ".join(where)}
             ORDER BY date DESC, id ASC
             """,
             params,
         ).fetchall()
 
-        counts = conn.execute(
-            """
+        counts = conn.execute("""
             SELECT
                 COALESCE(SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END), 0) AS pending,
-                COALESCE(SUM(CASE WHEN status = 'pending' AND confidence_level = 'high' AND is_duplicate = 0 AND is_likely_transfer = 0 THEN 1 ELSE 0 END), 0) AS high_ready,
-                COALESCE(SUM(CASE WHEN status = 'pending' AND (is_duplicate = 1 OR is_likely_transfer = 1) THEN 1 ELSE 0 END), 0) AS flagged,
+                COALESCE(SUM(
+                    CASE WHEN status = 'pending' AND confidence_level = 'high'
+                              AND is_duplicate = 0 AND is_likely_transfer = 0
+                         THEN 1 ELSE 0 END
+                ), 0) AS high_ready,
+                COALESCE(SUM(
+                    CASE WHEN status = 'pending' AND (is_duplicate = 1 OR is_likely_transfer = 1)
+                         THEN 1 ELSE 0 END
+                ), 0) AS flagged,
                 COALESCE(SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END), 0) AS approved,
                 COALESCE(SUM(CASE WHEN status = 'skipped' THEN 1 ELSE 0 END), 0) AS skipped
             FROM pending_transactions
-            """
-        ).fetchone()
+            """).fetchone()
 
     return {
         "items": [_row_to_pending(r) for r in rows],
@@ -300,8 +304,10 @@ def _approve_single(conn, pending_row, name: str, category: str, date_iso: str, 
     now = utc_now_iso()
     cur = conn.execute(
         """
-        INSERT INTO transactions
-            (timestamp, name, raw_description, date, category, amount, account, source, import_batch_id, external_hash, notes, exported_at, created_at)
+        INSERT INTO transactions (
+            timestamp, name, raw_description, date, category, amount, account,
+            source, import_batch_id, external_hash, notes, exported_at, created_at
+        )
         VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, ?, ?, NULL, ?)
         """,
         (
@@ -404,8 +410,10 @@ def split_pending(pending_id: int, payload: SplitRequest):
             cat = ensure_category_exists(conn, part.category)
             cur = conn.execute(
                 """
-                INSERT INTO transactions
-                    (timestamp, name, raw_description, date, category, amount, account, source, import_batch_id, external_hash, notes, exported_at, created_at)
+                INSERT INTO transactions (
+                    timestamp, name, raw_description, date, category, amount, account,
+                    source, import_batch_id, external_hash, notes, exported_at, created_at
+                )
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'csv_import', ?, NULL, 'Split transaction', NULL, ?)
                 """,
                 (
@@ -420,6 +428,7 @@ def split_pending(pending_id: int, payload: SplitRequest):
                     now,
                 ),
             )
+            assert cur.lastrowid is not None
             tx_ids.append(int(cur.lastrowid))
 
         conn.execute(

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
-from ..database import db_session, ensure_category_exists, utc_now_iso
-from ..models import RuleCreate, RuleOut, RuleUpdate
+from app.database import db_session, ensure_category_exists, utc_now_iso
+from app.models import RuleCreate, RuleOut, RuleUpdate
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
 
@@ -26,12 +26,10 @@ def _row_to_rule(r) -> RuleOut:
 @router.get("", response_model=list[RuleOut])
 def list_rules():
     with db_session() as conn:
-        rows = conn.execute(
-            """
+        rows = conn.execute("""
             SELECT * FROM categorization_rules
             ORDER BY is_auto_learned ASC, priority ASC, hit_count DESC, id DESC
-            """
-        ).fetchall()
+            """).fetchall()
     return [_row_to_rule(r) for r in rows]
 
 
