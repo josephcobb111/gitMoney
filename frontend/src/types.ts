@@ -66,6 +66,9 @@ export interface PendingTransaction {
   reason: string
   is_duplicate: boolean
   duplicate_of_id: number | null
+  duplicate_of_name?: string | null
+  duplicate_of_date?: string | null
+  duplicate_of_category?: string | null
   is_likely_transfer: boolean
   transfer_reason: string
   is_hsa_eligible: boolean

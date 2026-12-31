@@ -246,7 +246,9 @@ export function ReviewCardModal({
                     </div>
                     <p className="mt-1 text-xs text-amber-800/90">
                       {current.is_duplicate
-                        ? 'A matching transaction already exists in your ledger.'
+                        ? current.duplicate_of_name
+                          ? `Matches existing ledger entry: "${current.duplicate_of_name}" (${formatShortDate(current.duplicate_of_date || current.date)} · ${current.duplicate_of_category || 'Uncategorized'}).`
+                          : 'A matching transaction already exists in your ledger.'
                         : current.transfer_reason || 'This looks like a credit card payment, transfer, or deposit.'}
                     </p>
                   </div>

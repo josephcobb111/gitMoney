@@ -422,6 +422,30 @@ def _default_account_name(institution: str) -> str:
     }.get(institution, "Imported CSV")
 
 
+def _names_look_related(raw_a: str, raw_b: str) -> bool:
+    """Return True if two merchant names share words or space-stripped substrings."""
+    norm_a = normalize_merchant(raw_a)
+    norm_b = normalize_merchant(raw_b)
+    if not norm_a or not norm_b:
+        return False
+
+    tokens_a = set(norm_a.split())
+    tokens_b = set(norm_b.split())
+    if tokens_a & tokens_b:
+        return True
+
+    # Handle concatenated bank descriptions like "CITYOFMETROUTIL" vs "City of Metro Water"
+    compact_a = norm_a.replace(" ", "")
+    compact_b = norm_b.replace(" ", "")
+    if compact_a in compact_b or compact_b in compact_a:
+        return True
+    if any(len(tok) >= 4 and tok in compact_b for tok in tokens_a):
+        return True
+    if any(len(tok) >= 4 and tok in compact_a for tok in tokens_b):
+        return True
+    return False
+
+
 def find_duplicate_transaction(
     conn: sqlite3.Connection,
     date_iso: str,
@@ -438,13 +462,13 @@ def find_duplicate_transaction(
     if exact:
         return int(exact["id"])
 
-    # 2. Fuzzy match within +/- 1 day with identical amount
+    # 2. Match within +/- 2 days with identical amount
     try:
         dt = datetime.strptime(date_iso, "%Y-%m-%d")
     except ValueError:
         return None
-    d_min = (dt - timedelta(days=1)).strftime("%Y-%m-%d")
-    d_max = (dt + timedelta(days=1)).strftime("%Y-%m-%d")
+    d_min = (dt - timedelta(days=2)).strftime("%Y-%m-%d")
+    d_max = (dt + timedelta(days=2)).strftime("%Y-%m-%d")
 
     candidates = conn.execute(
         """
@@ -452,23 +476,22 @@ def find_duplicate_transaction(
         FROM transactions
         WHERE date BETWEEN ? AND ?
           AND ABS(amount - ?) < 0.005
+        ORDER BY ABS(JULIANDAY(date) - JULIANDAY(?)) ASC, id DESC
         """,
-        (d_min, d_max, amount),
+        (d_min, d_max, amount, date_iso),
     ).fetchall()
 
     if not candidates:
         return None
 
-    norm_in = set(normalize_merchant(raw_description).split())
+    # Prefer a candidate whose name/description is related (including concatenated bank strings)
     for cand in candidates:
-        cand_tokens = set(normalize_merchant(cand["name"] or "").split()) | set(normalize_merchant(cand["raw_description"] or "").split())
-        # Same exact date + exact amount + any overlapping token (or empty token set)
-        if cand["date"] == date_iso and (norm_in & cand_tokens or not norm_in):
+        if _names_look_related(raw_description, cand["name"] or "") or _names_look_related(raw_description, cand["raw_description"] or ""):
             return int(cand["id"])
-        # Within 1 day + strong token overlap
-        if norm_in and cand_tokens and len(norm_in & cand_tokens) >= 1:
-            overlap = len(norm_in & cand_tokens) / max(1, min(len(norm_in), len(cand_tokens)))
-            if overlap >= 0.5:
-                return int(cand["id"])
+
+    # Fallback: exact same date + exact same penny amount (common when manually entered under a custom name)
+    for cand in candidates:
+        if cand["date"] == date_iso:
+            return int(cand["id"])
 
     return None

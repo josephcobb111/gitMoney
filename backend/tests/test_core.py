@@ -164,6 +164,21 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
     assert cancel_full.json()["batch_deleted"] is True
     assert cancel_full.json()["removed_count"] == 4
 
+    # Also verify concatenated bank string matches manually named historical entry as duplicate
+    client.post(
+        "/api/transactions",
+        json={"name": "City of Metro Water", "date": "2026-04-19", "category": "Housing", "amount": 87.26, "account": "Historical Import"},
+    )
+    dup_csv = (
+        "Account Number,Transaction Description,Transaction Date,Transaction Type,Transaction Amount,Balance\n"
+        "4321,Withdrawal from CITYOFMETROUTIL WEBPAYMENT,04/19/26,Debit,87.26,4000.00\n"
+    ).encode("utf-8")
+    up_dup = client.post("/api/imports/upload", files={"file": ("dup_util.csv", dup_csv, "text/csv")})
+    assert up_dup.status_code == 200
+    dup_item = up_dup.json()["items"][0]
+    assert dup_item["is_duplicate"] is True
+    assert dup_item["duplicate_of_name"] == "City of Metro Water"
+
     # Delete original batch record cleanly
     del_batch = client.delete(f"/api/imports/batches/{up_data['batch_id']}")
     assert del_batch.status_code == 200

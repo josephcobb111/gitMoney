@@ -114,6 +114,9 @@ class PendingTransactionOut(BaseModel):
     reason: str
     is_duplicate: bool
     duplicate_of_id: Optional[int] = None
+    duplicate_of_name: Optional[str] = None
+    duplicate_of_date: Optional[str] = None
+    duplicate_of_category: Optional[str] = None
     is_likely_transfer: bool
     transfer_reason: str
     is_hsa_eligible: bool = False

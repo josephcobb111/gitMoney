@@ -31,6 +31,7 @@ router = APIRouter(prefix="/api/imports", tags=["imports"])
 
 
 def _row_to_pending(r) -> PendingTransactionOut:
+    keys = r.keys()
     return PendingTransactionOut(
         id=int(r["id"]),
         batch_id=int(r["batch_id"]),
@@ -46,11 +47,25 @@ def _row_to_pending(r) -> PendingTransactionOut:
         reason=r["reason"],
         is_duplicate=bool(r["is_duplicate"]),
         duplicate_of_id=int(r["duplicate_of_id"]) if r["duplicate_of_id"] is not None else None,
+        duplicate_of_name=r["dup_name"] if "dup_name" in keys else None,
+        duplicate_of_date=r["dup_date"] if "dup_date" in keys else None,
+        duplicate_of_category=r["dup_category"] if "dup_category" in keys else None,
         is_likely_transfer=bool(r["is_likely_transfer"]),
         transfer_reason=r["transfer_reason"] or "",
         is_hsa_eligible=bool(r["is_hsa_eligible"]),
         status=r["status"],
     )
+
+
+PENDING_SELECT_SQL = """
+    SELECT
+        p.*,
+        t_dup.name AS dup_name,
+        t_dup.date AS dup_date,
+        t_dup.category AS dup_category
+    FROM pending_transactions p
+    LEFT JOIN transactions t_dup ON t_dup.id = p.duplicate_of_id
+"""
 
 
 @router.post("/preview", response_model=CsvPreviewOut)
@@ -188,7 +203,7 @@ async def upload_statement(
                     now,
                 ),
             )
-            row = conn.execute("SELECT * FROM pending_transactions WHERE id = ?", (cur.lastrowid,)).fetchone()
+            row = conn.execute(f"{PENDING_SELECT_SQL} WHERE p.id = ?", (cur.lastrowid,)).fetchone()
             inserted_rows.append(_row_to_pending(row))
 
     return {
@@ -316,23 +331,23 @@ def list_pending(
     params: list = []
 
     if batch_id is not None:
-        where.append("batch_id = ?")
+        where.append("p.batch_id = ?")
         params.append(batch_id)
     if status != "all":
-        where.append("status = ?")
+        where.append("p.status = ?")
         params.append(status)
     if confidence_level:
-        where.append("confidence_level = ?")
+        where.append("p.confidence_level = ?")
         params.append(confidence_level)
     if flagged_only:
-        where.append("(is_duplicate = 1 OR is_likely_transfer = 1)")
+        where.append("(p.is_duplicate = 1 OR p.is_likely_transfer = 1)")
 
     with db_session() as conn:
         rows = conn.execute(
             f"""
-            SELECT * FROM pending_transactions
+            {PENDING_SELECT_SQL}
             WHERE {" AND ".join(where)}
-            ORDER BY date DESC, id ASC
+            ORDER BY p.date DESC, p.id ASC
             """,
             params,
         ).fetchall()
@@ -389,7 +404,7 @@ def update_pending(pending_id: int, payload: PendingUpdate):
             set_sql = ", ".join(f"{k} = ?" for k in updates)
             conn.execute(f"UPDATE pending_transactions SET {set_sql} WHERE id = ?", [*updates.values(), pending_id])
 
-        row = conn.execute("SELECT * FROM pending_transactions WHERE id = ?", (pending_id,)).fetchone()
+        row = conn.execute(f"{PENDING_SELECT_SQL} WHERE p.id = ?", (pending_id,)).fetchone()
     return _row_to_pending(row)
 
 
@@ -604,6 +619,14 @@ def rescore_pending():
                 known_account_numbers=known_last4s,
             )
             effective_transfer = is_transfer or bool(r["is_likely_transfer"])
+            dup_id = find_duplicate_transaction(
+                conn,
+                date_iso=r["date"],
+                raw_description=r["raw_description"],
+                amount=float(r["amount"]),
+                external_hash=r["external_hash"] or "",
+            )
+            is_dup = dup_id is not None or bool(r["is_duplicate"])
             pred = categorizer.predict(
                 conn,
                 r["raw_description"],
@@ -617,7 +640,8 @@ def rescore_pending():
                 """
                 UPDATE pending_transactions
                 SET proposed_name = ?, proposed_category = ?, confidence = ?, confidence_level = ?,
-                    reason = ?, is_likely_transfer = ?, transfer_reason = ?, is_hsa_eligible = ?
+                    reason = ?, is_duplicate = ?, duplicate_of_id = COALESCE(?, duplicate_of_id),
+                    is_likely_transfer = ?, transfer_reason = ?, is_hsa_eligible = ?
                 WHERE id = ?
                 """,
                 (
@@ -626,6 +650,8 @@ def rescore_pending():
                     pred.confidence,
                     pred.confidence_level,
                     pred.reason,
+                    1 if is_dup else 0,
+                    dup_id,
                     1 if effective_transfer else 0,
                     transfer_reason or (r["transfer_reason"] or ""),
                     1 if (pred.is_hsa_eligible or bool(r["is_hsa_eligible"])) else 0,
