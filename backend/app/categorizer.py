@@ -129,12 +129,13 @@ def get_account_default_categories(conn: sqlite3.Connection) -> dict[str, str]:
     return {}
 
 
-def _match_account_default(account: str, defaults: dict[str, str]) -> Optional[tuple[str, str]]:
-    acct_low = (account or "").strip().lower()
-    if not acct_low or not defaults:
+def _match_account_default(account: str, account_number: str, defaults: dict[str, str]) -> Optional[tuple[str, str]]:
+    haystack = f"{account or ''} {account_number or ''}".strip().lower()
+    if not haystack or not defaults:
         return None
-    for key, cat in defaults.items():
-        if key in acct_low:
+    # Prefer more specific (longer) keys first
+    for key, cat in sorted(defaults.items(), key=lambda kv: len(kv[0]), reverse=True):
+        if key in haystack:
             return key, cat
     return None
 
@@ -411,8 +412,9 @@ class OfflineCategorizer:
         amount: float = 0.0,
         is_likely_transfer: bool = False,
         account: str = "",
+        account_number: str = "",
     ) -> Prediction:
-        pred = self._predict_category(conn, raw_description, amount, account=account)
+        pred = self._predict_category(conn, raw_description, amount, account=account, account_number=account_number)
         pred.is_hsa_eligible = self.predict_hsa_eligible(
             raw_description,
             pred.suggested_name,
@@ -427,6 +429,7 @@ class OfflineCategorizer:
         raw_description: str,
         amount: float = 0.0,
         account: str = "",
+        account_number: str = "",
     ) -> Prediction:
         self._ensure_trained(conn)
         default_name = clean_display_name(raw_description)
@@ -444,16 +447,17 @@ class OfflineCategorizer:
                 suggested_name=suggested_name,
             )
 
-        # 2. Account-level default category (e.g., dedicated business checking account)
+        # 2. Account-level default category (matches bank/account name or account number)
         acct_defaults = get_account_default_categories(conn)
-        acct_match = _match_account_default(account, acct_defaults)
+        acct_match = _match_account_default(account, account_number, acct_defaults)
         if acct_match is not None:
             _, default_cat = acct_match
+            acct_label = f"{account.strip()} · {account_number.strip()}" if account_number.strip() else account.strip()
             return Prediction(
                 category=default_cat,
                 confidence=0.93,
                 confidence_level="high",
-                reason=f"Account default ({account.strip()})",
+                reason=f"Account default ({acct_label})",
                 suggested_name=default_name,
             )
 

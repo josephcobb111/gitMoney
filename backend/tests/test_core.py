@@ -172,7 +172,8 @@ def test_capital_one_card_import_and_review_workflow(client: TestClient):
 def test_capital_one_bank_relay_and_generic_parsers(client: TestClient):
     _seed_synthetic_history(client)
 
-    # Capital One Bank (Checking/Savings)
+    # Capital One Bank (Checking/Savings) with account-number default configured
+    client.patch("/api/settings", json={"account_default_categories": {"9999": "Miscellaneous"}})
     cap_bank = (
         "Account Number,Transaction Description,Transaction Date,Transaction Type,Transaction Amount,Balance\n"
         "9999,CITY ELECTRIC AUTOPAY,02/15/26,Debit,148.00,5000.00\n"
@@ -184,6 +185,7 @@ def test_capital_one_bank_relay_and_generic_parsers(client: TestClient):
     bank_items = {it["raw_description"]: it for it in up_bank.json()["items"]}
     assert bank_items["CITY ELECTRIC AUTOPAY"]["amount"] == 148.00
     assert bank_items["CITY ELECTRIC AUTOPAY"]["account_number"] == "9999"
+    assert bank_items["CITY ELECTRIC AUTOPAY"]["proposed_category"] == "Miscellaneous"
     assert bank_items["DIRECT DEPOSIT PAYROLL"]["amount"] == -3000.00
     assert bank_items["DIRECT DEPOSIT PAYROLL"]["is_likely_transfer"] is True
 

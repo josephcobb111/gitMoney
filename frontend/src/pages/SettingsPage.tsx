@@ -439,7 +439,7 @@ export function SettingsPage({ categories, toggles, onDataChanged }: SettingsPag
                   type="text"
                   value={newAcctKey}
                   onChange={(e) => setNewAcctKey(e.target.value)}
-                  placeholder="Account name (e.g. relay)"
+                  placeholder="Account name or # (e.g. relay, 1234)"
                   className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs"
                 />
               </div>
